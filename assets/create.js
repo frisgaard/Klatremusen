@@ -7,6 +7,12 @@ $(function () {
     var selected = {};                 // 'YYYY-MM-DD' -> [{start, end}]
     var categories = {};               // 'YYYY-MM-DD' -> 'k1' | 'ny' | ''  (hold for datoen)
     var CATS = $form.data('categories') || {};
+    var CAT_TIMES = $form.data('category-times') || {};   // hold -> [start, slut] når intet tidspunkt er valgt
+
+    function noTimeText(k) {
+        var t = CAT_TIMES[categories[k] || ''];
+        return t ? t[0] + '–' + t[1] + ' <span class="muted">(standard for ' + esc(CATS[categories[k]]) + ')</span>' : 'Hele dagen';
+    }
 
     function categorySelect(k) {
         var cur = categories[k] || '';
@@ -79,14 +85,16 @@ $(function () {
                 '<div class="date-item-head"><strong>' + esc(A.fmtDate(k, true)) + '</strong>' +
                 '<span class="date-item-tools">' + categorySelect(k) +
                 '<button type="button" class="icon-btn date-remove" aria-label="Fjern dato">×</button></span></div>' +
-                (slots.length ? slots.map(slotHtml).join('') : '<div class="muted small">Hele dagen</div>') +
+                (slots.length ? slots.map(slotHtml).join('') : '<div class="small no-time">' + noTimeText(k) + '</div>') +
                 '<button type="button" class="link-btn slot-add">+ Tilføj tidspunkt</button></div>';
         }).join(''));
     }
 
     $('#date-list')
         .on('change', '.date-cat', function () {
-            categories[$(this).closest('.date-item').data('date')] = $(this).val();
+            var k = $(this).closest('.date-item').data('date');
+            categories[k] = $(this).val();
+            $(this).closest('.date-item').find('.no-time').html(noTimeText(k));
         })
         .on('click', '.date-remove', function () {
             delete selected[$(this).closest('.date-item').data('date')];

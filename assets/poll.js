@@ -338,6 +338,13 @@ $(function () {
             }).join('') + '</select>';
     }
 
+    /** "Uden tidspunkt: Ny i klatring 18:00–21:00, K1 17:00–21:00, øvrige hele dagen." */
+    function defaultTimesHint() {
+        var t = data.category_times || {}, cats = data.categories || {};
+        var parts = Object.keys(t).map(function (c) { return esc(cats[c] || c) + ' ' + t[c][0] + '–' + t[c][1]; });
+        return parts.length ? 'Uden tidspunkt: ' + parts.join(', ') + ', øvrige hele dagen.' : '';
+    }
+
     function openOptionsModal() {
         var isDate = data.poll.type === 'date';
         var $m = A.modal('Muligheder', '<ul class="option-admin-list"></ul>' +
@@ -348,6 +355,7 @@ $(function () {
                   '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label>' +
                   '<label class="field"><span>Hold</span>' + catSelect('category', '') + '</label></div>'
                 : '<label class="field"><span>Tekst</span><input type="text" name="label" maxlength="200" required></label>') +
+            (isDate ? '<p class="muted small">' + defaultTimesHint() + '</p>' : '') +
             '<div class="form-actions"><button type="submit" class="btn btn-primary">Tilføj</button></div></form>');
 
         function list() {

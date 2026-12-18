@@ -35,7 +35,7 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 
 ## Funktioner
 - **Datoafstemninger** med klikbar kalender, valgfrie tidspunkter pr. dato og "kopiér tidspunkter til alle datoer"
-- **Hold pr. dato:** arrangøren kan markere hver dato som **K1** eller **Ny i klatring**. Holdet vises i kolonnehovedet, ved det endelige valg, i CSV-eksporten og i kalenderfilen og kan ændres bagefter under "Muligheder". Holdene defineres i `OPTION_CATEGORIES` i `lib/bootstrap.php`
+- **Hold pr. dato:** arrangøren kan markere hver dato som **Ny i klatring**, **K1**, **K2** eller **Multi Pitch**. Vælges intet tidspunkt, bruges Ny i klatring 18:00–21:00 og K1 17:00–21:00 (de andre hold: hele dagen). Skiftes holdet på en dato med standardtidsrum, følger tiden med. Holdet vises i kolonnehovedet, ved det endelige valg, i CSV-eksporten og i kalenderfilen og kan ændres bagefter under "Muligheder". Holdene og standardtiderne defineres i `OPTION_CATEGORIES` og `CATEGORY_DEFAULT_TIMES` i `lib/bootstrap.php`
 - **Tekstafstemninger** (fx restauranter, menuer)
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto

@@ -177,7 +177,7 @@ function normalize_options(string $type, $raw, array $existing = []): array
     $seen = [];
     foreach ($existing as $o) {
         $seen[$type === 'date'
-            ? $o['date'] . '|' . $o['start_time'] . '|' . $o['end_time']
+            ? $o['date'] . '|' . $o['start_time'] . '|' . $o['end_time'] . '|' . $o['category']
             : mb_strtolower($o['label'])] = true;
     }
     $out = [];
@@ -201,13 +201,17 @@ function normalize_options(string $type, $raw, array $existing = []): array
             if ($s !== '' && $e !== '' && $e <= $s) {
                 throw new ApiError("Sluttidspunktet skal være efter starttidspunktet ($s–$e)", 422);
             }
-            $k = $d . '|' . ($s ?: '') . '|' . ($e ?: '');
+            $cat = in_category($o);
+            if ($s === '') {
+                // Intet tidspunkt valgt: brug holdets standardtidsrum (ellers hele dagen)
+                [$s, $e] = array_map('strval', category_default_times($cat));
+            }
+            $k = $d . '|' . $s . '|' . $e . '|' . $cat;
             if (isset($seen[$k])) {
                 continue;
             }
             $seen[$k] = true;
-            $out[] = ['label' => '', 'date' => $d, 'start' => $s ?: null, 'end' => $e ?: null,
-                      'category' => in_category($o)];
+            $out[] = ['label' => '', 'date' => $d, 'start' => $s ?: null, 'end' => $e ?: null, 'category' => $cat];
         } else {
             $l = trim(preg_replace('/\s+/u', ' ', (string)($o['label'] ?? '')) ?? '');
             if ($l === '') {
@@ -380,6 +384,7 @@ function action_get_poll(array $in, array $user): array
         ],
         'me'             => ['id' => (int)$user['id'], 'name' => $user['name']],
         'categories'     => OPTION_CATEGORIES,
+        'category_times' => CATEGORY_DEFAULT_TIMES,
         'can_manage'     => $manage,
         'results_hidden' => $hidden,
         'own'            => $own ? ['id' => (int)$own['id']] : null,
@@ -496,11 +501,23 @@ function action_update_option(array $in, array $user): array
     if ($poll['type'] !== 'date') {
         throw new ApiError('Hold kan kun bruges i datoafstemninger', 422);
     }
-    $st = db()->prepare('UPDATE options SET category = ? WHERE id = ? AND poll_id = ?');
-    $st->execute([in_category($in), (int)($in['option_id'] ?? 0), $poll['id']]);
-    if ($st->rowCount() === 0) {
+    $st = db()->prepare('SELECT * FROM options WHERE id = ? AND poll_id = ?');
+    $st->execute([(int)($in['option_id'] ?? 0), $poll['id']]);
+    $opt = $st->fetch();
+    if (!$opt) {
         throw new ApiError('Muligheden findes ikke', 404);
     }
+    $new = in_category($in);
+    $start = $opt['start_time'];
+    $end = $opt['end_time'];
+    // Brugte datoen et standardtidsrum (eller intet tidspunkt), følger tiden med det nye hold.
+    // Tider som arrangøren selv har valgt, bliver ikke ændret.
+    [$oldStart, $oldEnd] = category_default_times($opt['category']);
+    if ($start === null || ($oldStart !== null && $start === $oldStart && $end === $oldEnd)) {
+        [$start, $end] = category_default_times($new);
+    }
+    db()->prepare('UPDATE options SET category = ?, start_time = ?, end_time = ? WHERE id = ?')
+        ->execute([$new, $start, $end, $opt['id']]);
     touch_poll($poll['id']);
     return [];
 }

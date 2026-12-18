@@ -33,7 +33,24 @@ header('X-Frame-Options: SAMEORIGIN');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
 
 /** Hold, som arrangøren kan knytte til hver dato i en datoafstemning */
-const OPTION_CATEGORIES = ['k1' => 'K1', 'ny' => 'Ny i klatring'];
+const OPTION_CATEGORIES = [
+    'ny'         => 'Ny i klatring',
+    'k1'         => 'K1',
+    'k2'         => 'K2',
+    'multipitch' => 'Multi Pitch',
+];
+
+/** Tidsrum der bruges, når arrangøren ikke vælger et tidspunkt for en dato med dette hold */
+const CATEGORY_DEFAULT_TIMES = [
+    'ny' => ['18:00', '21:00'],
+    'k1' => ['17:00', '21:00'],
+];
+
+/** [start, slut] for holdets standardtidsrum, eller [null, null] (= hele dagen) */
+function category_default_times(?string $key): array
+{
+    return CATEGORY_DEFAULT_TIMES[(string)$key] ?? [null, null];
+}
 
 function category_label(?string $key): string
 {
