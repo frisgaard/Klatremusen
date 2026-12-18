@@ -19,7 +19,7 @@ page_header('Ny afstemning', 'page-create');
     <p>Vælg mulige tidspunkter, del linket, og se hvornår flest kan.</p>
 </section>
 
-<form id="create-form" class="card" novalidate data-categories="<?= h(json_encode(OPTION_CATEGORIES, JSON_UNESCAPED_UNICODE)) ?>" data-category-times="<?= h(json_encode(CATEGORY_DEFAULT_TIMES)) ?>">
+<form id="create-form" class="card" novalidate data-categories="<?= h(json_encode(categories_public(), JSON_UNESCAPED_UNICODE)) ?>">
     <div class="step">
         <h2><span class="step-no">1</span> Hvad skal I aftale?</h2>
         <label class="field">
@@ -50,7 +50,9 @@ page_header('Ny afstemning', 'page-create');
         </div>
 
         <div class="pane" data-pane="date">
-            <p class="hint">Klik på de datoer der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå som "hele dagen". Vælg hold for hver dato. Uden tidspunkt bruges <strong>Ny i klatring</strong> 18:00–21:00 og <strong>K1</strong> 17:00–21:00.</p>
+            <p class="hint">Klik på de datoer der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå som "hele dagen". Vælg kursus for hver dato.<?php
+            $defaults = array_filter(categories_all(), fn($c) => $c['default_start']);
+            if ($defaults): ?> Uden tidspunkt bruges <?= implode(', ', array_map(fn($c) => '<strong>' . h($c['name']) . '</strong> ' . h($c['default_start'] . '–' . $c['default_end']), $defaults)) ?>.<?php endif; ?></p>
             <div class="date-picker">
                 <div id="calendar" class="calendar"></div>
                 <div class="date-list-wrap">

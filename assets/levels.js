@@ -1,0 +1,62 @@
+/* Instruktørniveauer – alle ansatte kan se, kun administratorer kan rette */
+$(function () {
+    'use strict';
+    var A = window.klatremusen, esc = A.esc;
+    var $app = $('#levels-app');
+    var data = null;
+
+    function load() {
+        return A.api('levels_list', {}).done(function (d) { data = d; render(); });
+    }
+
+    function render() {
+        var h = '<section class="card"><h2>Niveauer <span class="muted">(' + data.levels.length + ')</span></h2>';
+        if (!data.levels.length) {
+            h += '<p class="muted">Der er ingen instruktørniveauer endnu. Så længe ingen kursuskategori kræver et niveau, kan alle se alle afstemninger.</p>';
+        } else {
+            h += '<div class="table-scroll"><table class="list levels-table"><thead><tr><th>Navn</th><th>Brugere</th><th>Kræves af</th>' +
+                (data.can_edit ? '<th></th>' : '') + '</tr></thead><tbody>';
+            data.levels.forEach(function (l) {
+                h += '<tr data-id="' + l.id + '"><td><span class="level-badge">' + esc(l.name) + '</span></td>' +
+                    '<td>' + l.users + '</td><td>' + (l.categories ? esc(l.categories) : '<span class="muted">Intet kursus</span>') + '</td>' +
+                    (data.can_edit ? '<td><div class="actions"><button type="button" class="btn btn-tiny" data-act="rename">Omdøb</button>' +
+                        '<button type="button" class="btn btn-tiny btn-danger" data-act="delete">Slet</button></div></td>' : '') +
+                    '</tr>';
+            });
+            h += '</tbody></table></div>';
+        }
+        $app.html(h + '</section>');
+    }
+
+    function levelById(id) { return data.levels.filter(function (l) { return l.id === +id; })[0]; }
+
+    $('#level-add').on('submit', function (e) {
+        e.preventDefault();
+        var f = this;
+        A.api('level_save', { name: f.name.value }).done(function () { f.reset(); A.toast('Niveauet er oprettet', 'success'); load(); });
+    });
+
+    $app.on('click', '[data-act]', function () {
+        var l = levelById($(this).closest('tr').data('id'));
+        if ($(this).data('act') === 'rename') {
+            var $m = A.modal('Omdøb niveau', '<form class="stack">' +
+                '<label class="field"><span>Navn</span><input type="text" name="name" maxlength="80" required></label>' +
+                '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
+            var f = $m.find('form')[0];
+            f.name.value = l.name;
+            $(f).on('submit', function (e) {
+                e.preventDefault();
+                A.api('level_save', { level_id: l.id, name: f.name.value }).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
+            });
+        } else {
+            var msg = 'Slet niveauet "' + l.name + '"?';
+            if (l.users) msg += '\n\n' + l.users + (l.users === 1 ? ' bruger mister' : ' brugere mister') + ' niveauet.';
+            if (l.categories) msg += '\n\nKravet fjernes fra: ' + l.categories + '.';
+            if (confirm(msg)) {
+                A.api('level_delete', { level_id: l.id }).done(function () { A.toast('Niveauet er slettet', 'success'); load(); });
+            }
+        }
+    });
+
+    load();
+});

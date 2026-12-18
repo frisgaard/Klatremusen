@@ -35,7 +35,10 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 
 ## Funktioner
 - **Datoafstemninger** med klikbar kalender, valgfrie tidspunkter pr. dato og "kopiér tidspunkter til alle datoer"
-- **Hold pr. dato:** arrangøren kan markere hver dato som **Ny i klatring**, **K1**, **K2** eller **Multi Pitch**. Vælges intet tidspunkt, bruges Ny i klatring 18:00–21:00 og K1 17:00–21:00 (de andre hold: hele dagen). Skiftes holdet på en dato med standardtidsrum, følger tiden med. Holdet vises i kolonnehovedet, ved det endelige valg, i CSV-eksporten og i kalenderfilen og kan ændres bagefter under "Muligheder". Holdene og standardtiderne defineres i `OPTION_CATEGORIES` og `CATEGORY_DEFAULT_TIMES` i `lib/bootstrap.php`
+- **Kursus pr. dato:** arrangøren markerer hver dato med en kursuskategori, fx **Ny i klatring**, **K1**, **K2** eller **Multi Pitch**. Vælges intet tidspunkt, bruges kursets standardtidsrum (fra start: Ny i klatring 18:00–21:00 og K1 17:00–21:00, de andre hele dagen). Skiftes kurset på en dato med standardtidsrum, følger tiden med. Kurset vises i kolonnehovedet, ved det endelige valg, i CSV-eksporten og i kalenderfilen og kan ændres bagefter under "Muligheder"
+- **Kurser** (`categories.php`): kursuskategorierne med navn, farve, standardtidsrum og de **instruktørniveauer** kurset kræver. Koordinatorer og administratorer kan se siden, men kun administratorer kan rette
+- **Niveauer** (`levels.php`): instruktørniveauerne. Koordinatorer kan se dem, kun administratorer kan oprette, omdøbe og slette. Niveauerne tildeles den enkelte bruger under **Brugere → Niveauer**
+- **Synlighed:** en almindelig bruger ser kun afstemninger, hvor vedkommende har **alle** de krævede niveauer for **hver** dato. Andre afstemninger vises ikke på forsiden, og linket giver "ingen adgang". Kræver et kursus ingen niveauer, kan alle se det. Koordinatorer og administratorer ser altid alle afstemninger
 - **Tekstafstemninger** (fx restauranter, menuer)
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
@@ -45,7 +48,7 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - **Begrænsning af antal "ja" pr. mulighed** (fx tilmelding til tider med få pladser)
 - **Svarfrist**
 - Kommentarer, **CSV-eksport** (åbner korrekt i dansk Excel), "Send på mail"-link
-- Forsiden viser "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger
+- Forsiden viser "Åbne afstemninger" (som man ikke har svaret på endnu), "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger
 - Mobilvenligt layout, hvor navnekolonnen bliver stående når man scroller vandret
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 

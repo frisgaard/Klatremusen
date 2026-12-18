@@ -36,6 +36,51 @@ function is_site_admin(?array $u): bool
     return $u !== null && $u['role'] === 'admin';
 }
 
+/** Administratorer og koordinatorer – kan se siderne for niveauer og kursuskategorier */
+function is_staff(?array $u): bool
+{
+    return $u !== null && in_array($u['role'], ['admin', 'coordinator'], true);
+}
+
+/*
+ * Instruktørniveauer
+ *
+ * En kursuskategori kan kræve et eller flere instruktørniveauer. En almindelig bruger kan
+ * "dække" en kategori, når brugeren har ALLE de niveauer, kategorien kræver. Almindelige
+ * brugere ser kun afstemninger, hvor de kan dække alle datoer. Koordinatorer og
+ * administratorer ser alle afstemninger.
+ */
+
+/** SQL-betingelse for afstemningen p: brugeren (parameter ?) kan dække alle dens datoer */
+const POLL_COVERABLE_SQL = 'NOT EXISTS (
+    SELECT 1 FROM options o
+    JOIN category_levels cl ON cl.category_id = o.category_id
+    WHERE o.poll_id = p.id
+      AND cl.level_id NOT IN (SELECT ul.level_id FROM user_levels ul WHERE ul.user_id = ?)
+)';
+
+function can_view_poll(array $poll, ?array $u): bool
+{
+    if (!$u) {
+        return false;
+    }
+    if ($u['role'] !== 'user') {
+        return true;
+    }
+    $st = db()->prepare('SELECT 1 FROM polls p WHERE p.id = ? AND ' . POLL_COVERABLE_SQL);
+    $st->execute([$poll['id'], $u['id']]);
+    return (bool)$st->fetchColumn();
+}
+
+/** Navnene på brugerens instruktørniveauer */
+function user_level_names(int $userId): array
+{
+    $st = db()->prepare('SELECT l.name FROM user_levels ul JOIN instructor_levels l ON l.id = ul.level_id
+                         WHERE ul.user_id = ? ORDER BY l.name COLLATE NOCASE');
+    $st->execute([$userId]);
+    return $st->fetchAll(PDO::FETCH_COLUMN);
+}
+
 function can_manage_poll(array $poll, ?array $u): bool
 {
     if (!$u) {
@@ -178,6 +223,16 @@ function require_page_admin(): array
     if (!is_site_admin($u)) {
         http_response_code(403);
         exit('Kun administratorer har adgang til denne side.');
+    }
+    return $u;
+}
+
+function require_page_staff(): array
+{
+    $u = require_page_login();
+    if (!is_staff($u)) {
+        http_response_code(403);
+        exit('Kun koordinatorer og administratorer har adgang til denne side.');
     }
     return $u;
 }

@@ -15,7 +15,11 @@ header('Cache-Control: no-store');
  */
 const ACTIONS = [
     'get_poll' => 'ok', 'create_poll' => 'ok', 'update_poll' => 'ok', 'add_options' => 'ok',
-    'delete_option' => 'ok', 'update_option' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'delete_option' => 'ok', 'update_option' => 'ok',
+    // instruktørniveauer og kursuskategorier (læses af koordinatorer og administratorer, rettes kun af administratorer)
+    'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
+    'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
+    'user_levels_set' => 'admin', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
     'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
@@ -56,6 +60,7 @@ try {
     $allowed = match ($need) {
         'ok'     => $state === 'ok',
         'admin'  => $state === 'ok' && is_site_admin($user),
+        'staff'  => $state === 'ok' && is_staff($user),
         'verify' => $state === 'verify',
         'enroll' => $state === 'ok' || $state === 'enroll',
     };
@@ -102,6 +107,16 @@ function in_str(array $in, string $key, int $max, string $label, bool $required 
 function in_bool(array $in, string $key): int
 {
     return !empty($in[$key]) && $in[$key] !== 'false' ? 1 : 0;
+}
+
+/** Hent afstemningen og tjek, at brugeren må se den (almindelige brugere skal kunne dække alle datoer) */
+function load_poll_for(array $in, array $user, string $key = 'poll_id'): array
+{
+    $poll = load_poll($in, $key);
+    if (!can_view_poll($poll, $user)) {
+        throw new ApiError('Du har ikke de instruktørniveauer, som denne afstemning kræver.', 403);
+    }
+    return $poll;
 }
 
 function load_poll(array $in, string $key = 'poll_id'): array
@@ -177,7 +192,7 @@ function normalize_options(string $type, $raw, array $existing = []): array
     $seen = [];
     foreach ($existing as $o) {
         $seen[$type === 'date'
-            ? $o['date'] . '|' . $o['start_time'] . '|' . $o['end_time'] . '|' . $o['category']
+            ? $o['date'] . '|' . $o['start_time'] . '|' . $o['end_time'] . '|' . $o['category_id']
             : mb_strtolower($o['label'])] = true;
     }
     $out = [];
@@ -234,22 +249,22 @@ function normalize_options(string $type, $raw, array $existing = []): array
     return $out;
 }
 
-/** Hold for en dato: '' / null = intet hold, ellers en nøgle fra OPTION_CATEGORIES */
-function in_category(array $o): ?string
+/** Hold for en dato: '' / null = intet hold, ellers id på en kursuskategori */
+function in_category(array $o): ?int
 {
     $c = (string)($o['category'] ?? '');
     if ($c === '') {
         return null;
     }
-    if (!isset(OPTION_CATEGORIES[$c])) {
-        throw new ApiError('Ugyldigt hold', 422);
+    if (!ctype_digit($c) || !isset(categories_all()[(int)$c])) {
+        throw new ApiError('Ukendt kursuskategori', 422);
     }
-    return $c;
+    return (int)$c;
 }
 
 function insert_options(string $pollId, array $opts, int $startPos = 0): void
 {
-    $st = db()->prepare('INSERT INTO options (poll_id, position, label, date, start_time, end_time, category) VALUES (?,?,?,?,?,?,?)');
+    $st = db()->prepare('INSERT INTO options (poll_id, position, label, date, start_time, end_time, category_id) VALUES (?,?,?,?,?,?,?)');
     foreach ($opts as $i => $o) {
         $st->execute([$pollId, $startPos + $i, $o['label'], $o['date'], $o['start'], $o['end'], $o['category']]);
     }
@@ -289,7 +304,7 @@ function in_role(array $in): string
 
 function action_get_poll(array $in, array $user): array
 {
-    $poll = load_poll($in, 'id');
+    $poll = load_poll_for($in, $user, 'id');
     $manage = can_manage_poll($poll, $user);
     $own = own_participant($poll, $user);
     $hidden = (bool)$poll['hide_results'] && !$manage;
@@ -334,8 +349,9 @@ function action_get_poll(array $in, array $user): array
             'date'  => $o['date'],
             'start' => $o['start_time'],
             'end'   => $o['end_time'],
-            'category'       => $o['category'],
-            'category_label' => category_label($o['category']),
+            'category'       => $o['category_id'] !== null ? (int)$o['category_id'] : null,
+            'category_label' => category_label($o['category_id']),
+            'category_color' => category_color($o['category_id']),
             'yes'   => $hidden ? null : ($yes[$oid] ?? 0),
             'maybe' => $hidden ? null : ($maybe[$oid] ?? 0),
             'full'  => $limit !== null && ($yes[$oid] ?? 0) >= $limit,
@@ -383,8 +399,7 @@ function action_get_poll(array $in, array $user): array
             'can_vote'         => !$poll['closed'] && !$passed,
         ],
         'me'             => ['id' => (int)$user['id'], 'name' => $user['name']],
-        'categories'     => OPTION_CATEGORIES,
-        'category_times' => CATEGORY_DEFAULT_TIMES,
+        'categories'     => categories_public(),
         'can_manage'     => $manage,
         'results_hidden' => $hidden,
         'own'            => $own ? ['id' => (int)$own['id']] : null,
@@ -434,7 +449,7 @@ function action_create_poll(array $in, array $user): array
 
 function action_update_poll(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     $title = in_str($in, 'title', 200, 'Titel', true);
     $description = in_str($in, 'description', 5000, 'Beskrivelse');
@@ -456,7 +471,7 @@ function action_update_poll(array $in, array $user): array
 
 function action_add_options(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     $existing = fetch_options($poll);
     $opts = normalize_options($poll['type'], $in['options'] ?? null, $existing);
@@ -474,7 +489,7 @@ function action_add_options(array $in, array $user): array
 
 function action_delete_option(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     $oid = (int)($in['option_id'] ?? 0);
     $st = db()->prepare('SELECT COUNT(*) FROM options WHERE poll_id = ?');
@@ -496,7 +511,7 @@ function action_delete_option(array $in, array $user): array
 
 function action_update_option(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     if ($poll['type'] !== 'date') {
         throw new ApiError('Hold kan kun bruges i datoafstemninger', 422);
@@ -512,11 +527,11 @@ function action_update_option(array $in, array $user): array
     $end = $opt['end_time'];
     // Brugte datoen et standardtidsrum (eller intet tidspunkt), følger tiden med det nye hold.
     // Tider som arrangøren selv har valgt, bliver ikke ændret.
-    [$oldStart, $oldEnd] = category_default_times($opt['category']);
+    [$oldStart, $oldEnd] = category_default_times($opt['category_id']);
     if ($start === null || ($oldStart !== null && $start === $oldStart && $end === $oldEnd)) {
         [$start, $end] = category_default_times($new);
     }
-    db()->prepare('UPDATE options SET category = ?, start_time = ?, end_time = ? WHERE id = ?')
+    db()->prepare('UPDATE options SET category_id = ?, start_time = ?, end_time = ? WHERE id = ?')
         ->execute([$new, $start, $end, $opt['id']]);
     touch_poll($poll['id']);
     return [];
@@ -524,7 +539,7 @@ function action_update_option(array $in, array $user): array
 
 function action_save_vote(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     if ($poll['closed']) {
         throw new ApiError('Afstemningen er lukket.', 409);
     }
@@ -586,7 +601,7 @@ function action_save_vote(array $in, array $user): array
 
 function action_delete_participant(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     $pid = (int)($in['participant_id'] ?? 0);
     if (!can_manage_poll($poll, $user)) {
         $own = own_participant($poll, $user);
@@ -604,7 +619,7 @@ function action_delete_participant(array $in, array $user): array
 
 function action_add_comment(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     $body = in_str($in, 'body', 2000, 'Kommentar', true);
     $last = $_SESSION['last_comment'] ?? 0;
     if (time() - $last < 5) {
@@ -618,7 +633,7 @@ function action_add_comment(array $in, array $user): array
 
 function action_delete_comment(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     $id = (int)($in['comment_id'] ?? 0);
     if (can_manage_poll($poll, $user)) {
         db()->prepare('DELETE FROM comments WHERE id = ? AND poll_id = ?')->execute([$id, $poll['id']]);
@@ -634,7 +649,7 @@ function action_delete_comment(array $in, array $user): array
 
 function action_close_poll(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     $final = null;
     if (!empty($in['option_id'])) {
@@ -653,7 +668,7 @@ function action_close_poll(array $in, array $user): array
 
 function action_reopen_poll(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     db()->prepare('UPDATE polls SET closed = 0, final_option_id = NULL, updated_at = ? WHERE id = ?')
         ->execute([now(), $poll['id']]);
@@ -662,7 +677,7 @@ function action_reopen_poll(array $in, array $user): array
 
 function action_delete_poll(array $in, array $user): array
 {
-    $poll = load_poll($in);
+    $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     db()->prepare('DELETE FROM polls WHERE id = ?')->execute([$poll['id']]);
     return [];
@@ -684,6 +699,7 @@ function action_account_get(array $in, array $user): array
         'state'        => auth_state($user),
         'keys'         => $keys,
         'codes_left'   => backup_codes_left((int)$user['id']),
+        'levels'       => user_level_names((int)$user['id']),
     ];
 }
 
@@ -835,7 +851,16 @@ function action_users_list(array $in, array $user): array
         $i['expired'] = $i['expires_at'] < now();
         return $i;
     }, $st->fetchAll());
-    return ['users' => $users, 'invites' => $invites, 'roles' => ROLES, 'mail_enabled' => MAIL_FROM !== ''];
+    $levelsByUser = [];
+    foreach (db()->query('SELECT user_id, level_id FROM user_levels') as $r) {
+        $levelsByUser[(int)$r['user_id']][] = (int)$r['level_id'];
+    }
+    foreach ($users as &$u) {
+        $u['level_ids'] = $levelsByUser[$u['id']] ?? [];
+    }
+    unset($u);
+    return ['users' => $users, 'invites' => $invites, 'roles' => ROLES, 'mail_enabled' => MAIL_FROM !== '',
+            'levels' => all_levels()];
 }
 
 function action_invite_user(array $in, array $user): array
@@ -930,5 +955,165 @@ function action_user_reset_mfa(array $in, array $user): array
     db()->prepare('DELETE FROM webauthn_credentials WHERE user_id = ?')->execute([$target['id']]);
     db()->prepare('DELETE FROM backup_codes WHERE user_id = ?')->execute([$target['id']]);
     bump_session_version((int)$target['id']);
+    return [];
+}
+
+/* ============================================= instruktørniveauer og kurser */
+
+function all_levels(): array
+{
+    return array_map(fn($l) => ['id' => (int)$l['id'], 'name' => $l['name']],
+        db()->query('SELECT id, name FROM instructor_levels ORDER BY name COLLATE NOCASE')->fetchAll());
+}
+
+/** Liste af id'er fra input, kun eksisterende niveauer */
+function in_level_ids(array $in): array
+{
+    $raw = is_array($in['level_ids'] ?? null) ? $in['level_ids'] : [];
+    $valid = array_column(all_levels(), 'id');
+    $ids = array_values(array_unique(array_map('intval', $raw)));
+    foreach ($ids as $id) {
+        if (!in_array($id, $valid, true)) {
+            throw new ApiError('Ukendt instruktørniveau', 422);
+        }
+    }
+    return $ids;
+}
+
+function action_levels_list(array $in, array $user): array
+{
+    $levels = db()->query('SELECT l.id, l.name,
+            (SELECT COUNT(*) FROM user_levels ul WHERE ul.level_id = l.id) AS users,
+            (SELECT GROUP_CONCAT(c.name, \', \') FROM category_levels cl JOIN categories c ON c.id = cl.category_id
+              WHERE cl.level_id = l.id) AS categories
+            FROM instructor_levels l ORDER BY l.name COLLATE NOCASE')->fetchAll();
+    foreach ($levels as &$l) {
+        $l['id'] = (int)$l['id'];
+        $l['users'] = (int)$l['users'];
+        $l['categories'] = (string)$l['categories'];
+    }
+    unset($l);
+    return ['levels' => $levels, 'can_edit' => is_site_admin($user)];
+}
+
+function action_level_save(array $in, array $user): array
+{
+    $name = in_str($in, 'name', 80, 'Navn', true);
+    $id = (int)($in['level_id'] ?? 0);
+    $st = db()->prepare('SELECT 1 FROM instructor_levels WHERE name = ? AND id != ?');
+    $st->execute([$name, $id]);
+    if ($st->fetchColumn()) {
+        throw new ApiError('Der findes allerede et niveau med det navn.', 409);
+    }
+    if ($id > 0) {
+        $st = db()->prepare('UPDATE instructor_levels SET name = ? WHERE id = ?');
+        $st->execute([$name, $id]);
+        if ($st->rowCount() === 0) {
+            throw new ApiError('Niveauet findes ikke.', 404);
+        }
+    } else {
+        db()->prepare('INSERT INTO instructor_levels (name, created_at) VALUES (?, ?)')->execute([$name, now()]);
+    }
+    return [];
+}
+
+function action_level_delete(array $in, array $user): array
+{
+    $st = db()->prepare('DELETE FROM instructor_levels WHERE id = ?');
+    $st->execute([(int)($in['level_id'] ?? 0)]);
+    if ($st->rowCount() === 0) {
+        throw new ApiError('Niveauet findes ikke.', 404);
+    }
+    return [];
+}
+
+function action_categories_list(array $in, array $user): array
+{
+    $usage = [];
+    foreach (db()->query('SELECT category_id, COUNT(DISTINCT poll_id) AS n FROM options WHERE category_id IS NOT NULL GROUP BY category_id') as $r) {
+        $usage[(int)$r['category_id']] = (int)$r['n'];
+    }
+    $cats = array_values(array_map(fn($c) => [
+        'id' => $c['id'], 'name' => $c['name'], 'color' => $c['color'],
+        'start' => $c['default_start'], 'end' => $c['default_end'],
+        'level_ids' => $c['level_ids'], 'polls' => $usage[$c['id']] ?? 0,
+    ], categories_all()));
+    return ['categories' => $cats, 'levels' => all_levels(), 'colors' => CATEGORY_COLORS, 'can_edit' => is_site_admin($user)];
+}
+
+function action_category_save(array $in, array $user): array
+{
+    $id = (int)($in['category_id'] ?? 0);
+    $name = in_str($in, 'name', 60, 'Navn', true);
+    $color = (string)($in['color'] ?? '');
+    if (!isset(CATEGORY_COLORS[$color])) {
+        throw new ApiError('Vælg en farve', 422);
+    }
+    $start = trim((string)($in['start'] ?? ''));
+    $end = trim((string)($in['end'] ?? ''));
+    if (($start === '') !== ($end === '')) {
+        throw new ApiError('Udfyld både start og slut for standardtidsrummet – eller ingen af dem.', 422);
+    }
+    if ($start !== '' && (!valid_time($start) || !valid_time($end) || $end <= $start)) {
+        throw new ApiError('Standardtidsrummet er ugyldigt (slut skal være efter start).', 422);
+    }
+    $levels = in_level_ids($in);
+    $st = db()->prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?');
+    $st->execute([$name, $id]);
+    if ($st->fetchColumn()) {
+        throw new ApiError('Der findes allerede en kursuskategori med det navn.', 409);
+    }
+
+    $db = db();
+    $db->beginTransaction();
+    try {
+        if ($id > 0) {
+            $st = $db->prepare('UPDATE categories SET name = ?, color = ?, default_start = ?, default_end = ? WHERE id = ?');
+            $st->execute([$name, $color, $start ?: null, $end ?: null, $id]);
+            if ($st->rowCount() === 0) {
+                throw new ApiError('Kursuskategorien findes ikke.', 404);
+            }
+        } else {
+            $pos = (int)$db->query('SELECT COALESCE(MAX(position), 0) + 1 FROM categories')->fetchColumn();
+            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, position, created_at) VALUES (?,?,?,?,?,?)')
+               ->execute([$name, $color, $start ?: null, $end ?: null, $pos, now()]);
+            $id = (int)$db->lastInsertId();
+        }
+        $db->prepare('DELETE FROM category_levels WHERE category_id = ?')->execute([$id]);
+        $ins = $db->prepare('INSERT INTO category_levels (category_id, level_id) VALUES (?, ?)');
+        foreach ($levels as $lid) {
+            $ins->execute([$id, $lid]);
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    return [];
+}
+
+function action_category_delete(array $in, array $user): array
+{
+    // Datoer med kategorien mister blot holdet (ON DELETE SET NULL)
+    $st = db()->prepare('DELETE FROM categories WHERE id = ?');
+    $st->execute([(int)($in['category_id'] ?? 0)]);
+    if ($st->rowCount() === 0) {
+        throw new ApiError('Kursuskategorien findes ikke.', 404);
+    }
+    return [];
+}
+
+function action_user_levels_set(array $in, array $user): array
+{
+    $target = find_user((int)($in['user_id'] ?? 0));
+    $levels = in_level_ids($in);
+    $db = db();
+    $db->beginTransaction();
+    $db->prepare('DELETE FROM user_levels WHERE user_id = ?')->execute([$target['id']]);
+    $ins = $db->prepare('INSERT INTO user_levels (user_id, level_id) VALUES (?, ?)');
+    foreach ($levels as $lid) {
+        $ins->execute([$target['id'], $lid]);
+    }
+    $db->commit();
     return [];
 }

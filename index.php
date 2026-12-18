@@ -10,14 +10,26 @@ $select = 'SELECT p.*, (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.
                   ou.name AS owner_name
            FROM polls p LEFT JOIN users ou ON ou.id = p.owner_id';
 
+// Almindelige brugere ser kun afstemninger, hvor de har alle krævede niveauer.
+$restrict = is_staff($user) ? '' : ' AND ' . POLL_COVERABLE_SQL;
+$rp = is_staff($user) ? [] : [$uid];
+
 $st = db()->prepare("$select WHERE p.owner_id = ? ORDER BY p.created_at DESC");
 $st->execute([$uid]);
 $mine = $st->fetchAll();
 
 $st = db()->prepare("$select WHERE p.id IN (SELECT poll_id FROM participants WHERE user_id = ?)
-                     AND (p.owner_id IS NULL OR p.owner_id != ?) ORDER BY p.updated_at DESC");
-$st->execute([$uid, $uid]);
+                     AND (p.owner_id IS NULL OR p.owner_id != ?)$restrict ORDER BY p.updated_at DESC");
+$st->execute(array_merge([$uid, $uid], $rp));
 $answered = $st->fetchAll();
+
+// Åbne afstemninger, man endnu ikke har svaret på
+$st = db()->prepare("$select WHERE p.closed = 0
+                     AND p.id NOT IN (SELECT poll_id FROM participants WHERE user_id = ?)
+                     AND (p.owner_id IS NULL OR p.owner_id != ?)$restrict
+                     ORDER BY p.created_at DESC LIMIT 200");
+$st->execute(array_merge([$uid, $uid], $rp));
+$open = $st->fetchAll();
 
 $all = [];
 if (is_site_admin($user)) {
@@ -69,6 +81,13 @@ page_header(APP_NAME, 'page-home');
     <?php endif; ?>
 </section>
 <?php endif; ?>
+
+<section class="card">
+    <h2>Åbne afstemninger</h2>
+    <?php if ($open): poll_table($open, true); else: ?>
+        <p class="muted">Der er ingen åbne afstemninger, du mangler at svare på.</p>
+    <?php endif; ?>
+</section>
 
 <section class="card">
     <h2>Afstemninger jeg har svaret på</h2>

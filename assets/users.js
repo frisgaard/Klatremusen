@@ -23,17 +23,24 @@ $(function () {
             '<span class="small ' + (u.codes_left <= 3 ? 'warn' : 'muted') + '">' + u.codes_left + ' koder</span>';
     }
 
+    function levelBadges(u) {
+        var names = data.levels.filter(function (l) { return u.level_ids.indexOf(l.id) >= 0; })
+            .map(function (l) { return '<span class="level-badge">' + esc(l.name) + '</span>'; });
+        return names.length ? '<div class="badges">' + names.join(' ') + '</div>' : '<span class="muted small">Ingen</span>';
+    }
+
     function render() {
         var adminCount = data.users.filter(function (u) { return u.role === 'admin'; }).length;
         var h = '<section class="card"><h2>Brugere <span class="muted">(' + data.users.length + ')</span></h2>' +
-            '<div class="table-scroll"><table class="list users-table"><thead><tr><th>Navn</th><th>E-mail</th><th>Rolle</th><th>2FA</th><th>Sidst logget ind</th><th></th></tr></thead><tbody>';
+            '<div class="table-scroll"><table class="list users-table"><thead><tr><th>Navn</th><th>E-mail</th><th>Rolle</th><th>Niveauer</th><th>2FA</th><th>Sidst logget ind</th><th></th></tr></thead><tbody>';
         data.users.forEach(function (u) {
             var lastAdmin = u.role === 'admin' && adminCount <= 1;
             h += '<tr data-id="' + u.id + '"><td><strong>' + esc(u.name) + '</strong>' + (u.is_self ? ' <span class="badge">Dig</span>' : '') + '</td>' +
-                '<td>' + esc(u.email) + '</td><td>' + roleSelect(u) + '</td><td>' + mfaStatus(u) + '</td>' +
+                '<td>' + esc(u.email) + '</td><td>' + roleSelect(u) + '</td><td>' + levelBadges(u) + '</td><td>' + mfaStatus(u) + '</td>' +
                 '<td class="muted small">' + (u.last_login_at ? A.fmtDateTime(u.last_login_at) : 'Aldrig') + '</td>' +
                 '<td><div class="actions">' +
                 '<button type="button" class="btn btn-tiny" data-act="edit">Rediger</button>' +
+                '<button type="button" class="btn btn-tiny" data-act="levels">Niveauer</button>' +
                 '<button type="button" class="btn btn-tiny" data-act="reset-pw">Ny adgangskode</button>' +
                 (!u.is_self && u.keys ? '<button type="button" class="btn btn-tiny" data-act="reset-mfa">Nulstil nøgler</button>' : '') +
                 (!u.is_self && !lastAdmin ? '<button type="button" class="btn btn-tiny btn-danger" data-act="delete">Slet</button>' : '') +
@@ -102,6 +109,24 @@ $(function () {
                 e.preventDefault();
                 A.api('user_update', { user_id: u.id, name: f.name.value, email: f.email.value, role: u.role })
                     .done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
+            });
+        } else if (act === 'levels') {
+            if (!data.levels.length) {
+                A.modal('Instruktørniveauer', '<p>Der er ingen instruktørniveauer endnu. Opret dem under <a href="levels.php">Niveauer</a>.</p>');
+                return;
+            }
+            var $lm = A.modal('Instruktørniveauer for ' + u.name, '<form class="stack"><div class="checks">' +
+                data.levels.map(function (l) {
+                    return '<label class="check"><input type="checkbox" name="level" value="' + l.id + '"' +
+                        (u.level_ids.indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + '</label>';
+                }).join('') + '</div>' +
+                (u.role === 'user' ? '<p class="muted small">Brugeren ser kun afstemninger, hvor alle datoernes kurser kan dækkes med de valgte niveauer.</p>'
+                    : '<p class="muted small">Koordinatorer og administratorer ser altid alle afstemninger.</p>') +
+                '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
+            $lm.find('form').on('submit', function (e) {
+                e.preventDefault();
+                A.api('user_levels_set', { user_id: u.id, level_ids: $(this).find('[name=level]:checked').map(function () { return +this.value; }).get() })
+                    .done(function () { $lm.close(); A.toast('Niveauerne er gemt', 'success'); load(); });
             });
         } else if (act === 'reset-pw') {
             if (confirm('Lav et link, så ' + u.name + ' kan vælge en ny adgangskode?')) {

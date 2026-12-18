@@ -25,7 +25,10 @@ $(function () {
 
         h += '<section class="card"><h1>Min konto</h1><p class="muted">' + esc(u.email) + ' · <span class="badge">' + esc(u.role_label) + '</span></p>' +
             '<form class="name-form inline-form"><label class="field"><span>Navn</span><input type="text" name="name" maxlength="80" required value="' + esc(u.name) + '"></label>' +
-            '<button type="submit" class="btn">Gem navn</button></form></section>';
+            '<button type="submit" class="btn">Gem navn</button></form>' +
+            '<p class="small"><strong>Dine instruktørniveauer:</strong> ' + ((data.levels || []).length
+                ? data.levels.map(function (n) { return '<span class="level-badge">' + esc(n) + '</span>'; }).join(' ')
+                : '<span class="muted">Ingen</span>') + ' <span class="muted">– tildeles af en administrator.</span></p></section>';
 
         h += '<section class="card"><h2>Skift adgangskode</h2><form class="pw-form stack narrow">' +
             '<label class="field"><span>Nuværende adgangskode</span><input type="password" name="current" autocomplete="current-password" required></label>' +

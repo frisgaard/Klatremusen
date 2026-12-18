@@ -21,6 +21,21 @@ if (!$poll) {
     exit;
 }
 
+if (!can_view_poll($poll, $user)) {
+    http_response_code(403);
+    page_header('Ingen adgang');
+    ?>
+    <section class="card empty-state">
+        <h1>Du kan ikke se denne afstemning</h1>
+        <p>Afstemningen indeholder kurser, som kræver instruktørniveauer, du ikke har.
+           Kontakt en administrator, hvis du mener, det er en fejl.</p>
+        <a class="btn btn-primary" href="index.php">Til forsiden</a>
+    </section>
+    <?php
+    page_footer();
+    exit;
+}
+
 page_header($poll['title'], 'page-poll');
 ?>
 <div id="poll-app"

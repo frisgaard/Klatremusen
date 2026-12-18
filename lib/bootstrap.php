@@ -32,29 +32,59 @@ header('Referrer-Policy: same-origin');
 header('X-Frame-Options: SAMEORIGIN');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
 
-/** Hold, som arrangøren kan knytte til hver dato i en datoafstemning */
-const OPTION_CATEGORIES = [
-    'ny'         => 'Ny i klatring',
-    'k1'         => 'K1',
-    'k2'         => 'K2',
-    'multipitch' => 'Multi Pitch',
+/** Farver, som en kursuskategori kan vises med (nøglen bruges som CSS-klasse cat-<nøgle>) */
+const CATEGORY_COLORS = [
+    'indigo' => 'Blå', 'pink' => 'Lyserød', 'green' => 'Grøn', 'orange' => 'Orange', 'purple' => 'Lilla',
+    'teal' => 'Turkis', 'red' => 'Rød', 'yellow' => 'Gul', 'gray' => 'Grå',
 ];
 
-/** Tidsrum der bruges, når arrangøren ikke vælger et tidspunkt for en dato med dette hold */
-const CATEGORY_DEFAULT_TIMES = [
-    'ny' => ['18:00', '21:00'],
-    'k1' => ['17:00', '21:00'],
-];
-
-/** [start, slut] for holdets standardtidsrum, eller [null, null] (= hele dagen) */
-function category_default_times(?string $key): array
+/**
+ * Alle kursuskategorier (hold), id => række med name, color, default_start, default_end
+ * og level_ids (de instruktørniveauer kategorien kræver).
+ */
+function categories_all(bool $reload = false): array
 {
-    return CATEGORY_DEFAULT_TIMES[(string)$key] ?? [null, null];
+    static $cache = null;
+    if ($cache === null || $reload) {
+        $cache = [];
+        foreach (db()->query('SELECT * FROM categories ORDER BY position, name COLLATE NOCASE') as $c) {
+            $c['id'] = (int)$c['id'];
+            $c['level_ids'] = [];
+            $cache[$c['id']] = $c;
+        }
+        foreach (db()->query('SELECT category_id, level_id FROM category_levels') as $r) {
+            if (isset($cache[(int)$r['category_id']])) {
+                $cache[(int)$r['category_id']]['level_ids'][] = (int)$r['level_id'];
+            }
+        }
+    }
+    return $cache;
 }
 
-function category_label(?string $key): string
+/** Kategorierne i den form, som formularer og JavaScript bruger */
+function categories_public(): array
 {
-    return OPTION_CATEGORIES[(string)$key] ?? '';
+    return array_values(array_map(fn($c) => [
+        'id' => $c['id'], 'name' => $c['name'], 'color' => $c['color'],
+        'start' => $c['default_start'], 'end' => $c['default_end'],
+    ], categories_all()));
+}
+
+function category_label($id): string
+{
+    return categories_all()[(int)$id]['name'] ?? '';
+}
+
+function category_color($id): string
+{
+    return categories_all()[(int)$id]['color'] ?? 'gray';
+}
+
+/** [start, slut] for kategoriens standardtidsrum, eller [null, null] (= hele dagen) */
+function category_default_times($id): array
+{
+    $c = categories_all()[(int)$id] ?? null;
+    return $c && $c['default_start'] ? [$c['default_start'], $c['default_end']] : [null, null];
 }
 
 final class ApiError extends RuntimeException
@@ -98,6 +128,64 @@ function migrate(PDO $pdo): void
     if ($version < 3) {
         migrate_v3($pdo);
     }
+    if ($version < 4) {
+        migrate_v4($pdo);
+    }
+}
+
+/**
+ * v4: instruktørniveauer og kursuskategorier i databasen.
+ * De fire hold fra v3 (Ny i klatring, K1, K2, Multi Pitch) flyttes over med deres standardtider.
+ * Den gamle kolonne options.category bruges ikke længere (SQLite kan ikke altid slette kolonner).
+ */
+function migrate_v4(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        CREATE TABLE IF NOT EXISTS instructor_levels (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS user_levels (
+            user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            level_id INTEGER NOT NULL REFERENCES instructor_levels(id) ON DELETE CASCADE,
+            PRIMARY KEY (user_id, level_id)
+        );
+        CREATE TABLE IF NOT EXISTS categories (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            color         TEXT NOT NULL DEFAULT 'gray',
+            default_start TEXT,
+            default_end   TEXT,
+            position      INTEGER NOT NULL DEFAULT 0,
+            created_at    TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS category_levels (
+            category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+            level_id    INTEGER NOT NULL REFERENCES instructor_levels(id) ON DELETE CASCADE,
+            PRIMARY KEY (category_id, level_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_category_levels_level ON category_levels(level_id);
+        ALTER TABLE options ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_options_category ON options(category_id);
+    SQL);
+    $ts = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
+    $ins = $pdo->prepare('INSERT INTO categories (name, color, default_start, default_end, position, created_at) VALUES (?,?,?,?,?,?)');
+    $old = [
+        'ny'         => ['Ny i klatring', 'pink', '18:00', '21:00'],
+        'k1'         => ['K1', 'indigo', '17:00', '21:00'],
+        'k2'         => ['K2', 'green', null, null],
+        'multipitch' => ['Multi Pitch', 'orange', null, null],
+    ];
+    $pos = 0;
+    $upd = $pdo->prepare('UPDATE options SET category_id = ?, category = NULL WHERE category = ?');
+    foreach ($old as $key => [$name, $color, $start, $end]) {
+        $ins->execute([$name, $color, $start, $end, ++$pos, $ts]);
+        $upd->execute([(int)$pdo->lastInsertId(), $key]);
+    }
+    $pdo->exec('PRAGMA user_version = 4');
+    $pdo->commit();
 }
 
 /** v3: hold (K1 / Ny i klatring) pr. dato */
@@ -306,8 +394,8 @@ function option_label(array $o, string $type): string
     if (!empty($o['start_time'])) {
         $s .= ' ' . $o['start_time'] . (!empty($o['end_time']) ? '–' . $o['end_time'] : '');
     }
-    if (category_label($o['category'] ?? null) !== '') {
-        $s .= ' (' . category_label($o['category']) . ')';
+    if (category_label($o['category_id'] ?? null) !== '') {
+        $s .= ' (' . category_label($o['category_id']) . ')';
     }
     return $s;
 }

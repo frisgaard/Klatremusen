@@ -9,6 +9,10 @@ if (!$poll) {
     http_response_code(404);
     exit('Afstemningen findes ikke.');
 }
+if (!can_view_poll($poll, $user)) {
+    http_response_code(403);
+    exit('Du har ikke de instruktørniveauer, som denne afstemning kræver.');
+}
 $admin = can_manage_poll($poll, $user);
 $format = (string)($_GET['format'] ?? 'csv');
 $options = fetch_options($poll);
@@ -49,7 +53,7 @@ if ($format === 'ics') {
         $lines[] = 'DTSTART;VALUE=DATE:' . $d->format('Ymd');
         $lines[] = 'DTEND;VALUE=DATE:' . $d->modify('+1 day')->format('Ymd');
     }
-    $lines[] = 'SUMMARY:' . $esc($poll['title'] . (category_label($opt['category']) !== '' ? ' – ' . category_label($opt['category']) : ''));
+    $lines[] = 'SUMMARY:' . $esc($poll['title'] . (category_label($opt['category_id']) !== '' ? ' – ' . category_label($opt['category_id']) : ''));
     if ($poll['description'] !== '') {
         $lines[] = 'DESCRIPTION:' . $esc($poll['description']);
     }

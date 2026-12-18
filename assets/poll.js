@@ -117,7 +117,7 @@ $(function () {
                 var d = A.parseDate(o.date);
                 return '<div class="oh-m">' + A.MONTHS[d.getMonth()] + '</div><div class="oh-d">' + d.getDate() + '</div>' +
                     '<div class="oh-w">' + A.DAYS[d.getDay()] + '</div><div class="oh-t">' + esc(A.fmtTime(o)) + '</div>' +
-                    (o.category ? '<div class="pill pill-cat cat-' + esc(o.category) + '">' + esc(o.category_label) + '</div>' : '');
+                    (o.category ? '<div class="pill pill-cat cat-' + esc(o.category_color) + '">' + esc(o.category_label) + '</div>' : '');
             })()
             : '<div class="oh-txt">' + esc(o.label) + '</div>';
         return inner + (o.full ? '<div class="pill pill-full">Fuld</div>' : '');
@@ -327,21 +327,21 @@ $(function () {
         });
     }
 
-    /** Vælger til hold (K1 / Ny i klatring). Med optionId bruges den til at ændre en eksisterende dato. */
+    /** Vælger til kursus (K1, Ny i klatring, …). Med optionId bruges den til at ændre en eksisterende dato. */
     function catSelect(name, current, optionId) {
-        var cats = data.categories || {};
+        var cats = data.categories || [];
         return '<select' + (name ? ' name="' + name + '"' : '') +
-            (optionId ? ' class="option-cat" data-id="' + optionId + '" aria-label="Hold"' : '') + '>' +
-            '<option value="">Intet hold</option>' +
-            Object.keys(cats).map(function (c) {
-                return '<option value="' + esc(c) + '"' + (c === current ? ' selected' : '') + '>' + esc(cats[c]) + '</option>';
+            (optionId ? ' class="option-cat" data-id="' + optionId + '" aria-label="Kursus"' : '') + '>' +
+            '<option value="">Intet kursus</option>' +
+            cats.map(function (c) {
+                return '<option value="' + c.id + '"' + (String(c.id) === String(current) ? ' selected' : '') + '>' + esc(c.name) + '</option>';
             }).join('') + '</select>';
     }
 
     /** "Uden tidspunkt: Ny i klatring 18:00–21:00, K1 17:00–21:00, øvrige hele dagen." */
     function defaultTimesHint() {
-        var t = data.category_times || {}, cats = data.categories || {};
-        var parts = Object.keys(t).map(function (c) { return esc(cats[c] || c) + ' ' + t[c][0] + '–' + t[c][1]; });
+        var parts = (data.categories || []).filter(function (c) { return c.start; })
+            .map(function (c) { return esc(c.name) + ' ' + esc(c.start) + '–' + esc(c.end); });
         return parts.length ? 'Uden tidspunkt: ' + parts.join(', ') + ', øvrige hele dagen.' : '';
     }
 
@@ -353,7 +353,7 @@ $(function () {
                 ? '<div class="field-row add-date-row"><label class="field"><span>Dato</span><input type="date" name="date" required></label>' +
                   '<label class="field"><span>Fra (valgfri)</span><input type="time" name="start"></label>' +
                   '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label>' +
-                  '<label class="field"><span>Hold</span>' + catSelect('category', '') + '</label></div>'
+                  '<label class="field"><span>Kursus</span>' + catSelect('category', '') + '</label></div>'
                 : '<label class="field"><span>Tekst</span><input type="text" name="label" maxlength="200" required></label>') +
             (isDate ? '<p class="muted small">' + defaultTimesHint() + '</p>' : '') +
             '<div class="form-actions"><button type="submit" class="btn btn-primary">Tilføj</button></div></form>');

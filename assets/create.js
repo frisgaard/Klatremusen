@@ -5,21 +5,24 @@ $(function () {
     var $form = $('#create-form');
     var type = 'date';
     var selected = {};                 // 'YYYY-MM-DD' -> [{start, end}]
-    var categories = {};               // 'YYYY-MM-DD' -> 'k1' | 'ny' | ''  (hold for datoen)
-    var CATS = $form.data('categories') || {};
-    var CAT_TIMES = $form.data('category-times') || {};   // hold -> [start, slut] når intet tidspunkt er valgt
+    var categories = {};               // 'YYYY-MM-DD' -> kursus-id som tekst ('' = intet kursus)
+    var CATS = $form.data('categories') || [];   // [{id, name, color, start, end}]
+
+    function catById(id) {
+        return CATS.filter(function (c) { return String(c.id) === String(id); })[0] || null;
+    }
 
     function noTimeText(k) {
-        var t = CAT_TIMES[categories[k] || ''];
-        return t ? t[0] + '–' + t[1] + ' <span class="muted">(standard for ' + esc(CATS[categories[k]]) + ')</span>' : 'Hele dagen';
+        var c = catById(categories[k] || '');
+        return c && c.start ? esc(c.start) + '–' + esc(c.end) + ' <span class="muted">(standard for ' + esc(c.name) + ')</span>' : 'Hele dagen';
     }
 
     function categorySelect(k) {
         var cur = categories[k] || '';
-        return '<select class="date-cat" aria-label="Hold for ' + esc(A.fmtDate(k, true)) + '">' +
-            '<option value="">Intet hold</option>' +
-            Object.keys(CATS).map(function (c) {
-                return '<option value="' + esc(c) + '"' + (c === cur ? ' selected' : '') + '>' + esc(CATS[c]) + '</option>';
+        return '<select class="date-cat" aria-label="Kursus for ' + esc(A.fmtDate(k, true)) + '">' +
+            '<option value="">Intet kursus</option>' +
+            CATS.map(function (c) {
+                return '<option value="' + c.id + '"' + (String(c.id) === cur ? ' selected' : '') + '>' + esc(c.name) + '</option>';
             }).join('') + '</select>';
     }
     var today = A.ymd(new Date());
