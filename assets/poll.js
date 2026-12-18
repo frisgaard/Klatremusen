@@ -116,7 +116,8 @@ $(function () {
             ? (function () {
                 var d = A.parseDate(o.date);
                 return '<div class="oh-m">' + A.MONTHS[d.getMonth()] + '</div><div class="oh-d">' + d.getDate() + '</div>' +
-                    '<div class="oh-w">' + A.DAYS[d.getDay()] + '</div><div class="oh-t">' + esc(A.fmtTime(o)) + '</div>';
+                    '<div class="oh-w">' + A.DAYS[d.getDay()] + '</div><div class="oh-t">' + esc(A.fmtTime(o)) + '</div>' +
+                    (o.category ? '<div class="pill pill-cat cat-' + esc(o.category) + '">' + esc(o.category_label) + '</div>' : '');
             })()
             : '<div class="oh-txt">' + esc(o.label) + '</div>';
         return inner + (o.full ? '<div class="pill pill-full">Fuld</div>' : '');
@@ -326,6 +327,17 @@ $(function () {
         });
     }
 
+    /** Vælger til hold (K1 / Ny i klatring). Med optionId bruges den til at ændre en eksisterende dato. */
+    function catSelect(name, current, optionId) {
+        var cats = data.categories || {};
+        return '<select' + (name ? ' name="' + name + '"' : '') +
+            (optionId ? ' class="option-cat" data-id="' + optionId + '" aria-label="Hold"' : '') + '>' +
+            '<option value="">Intet hold</option>' +
+            Object.keys(cats).map(function (c) {
+                return '<option value="' + esc(c) + '"' + (c === current ? ' selected' : '') + '>' + esc(cats[c]) + '</option>';
+            }).join('') + '</select>';
+    }
+
     function openOptionsModal() {
         var isDate = data.poll.type === 'date';
         var $m = A.modal('Muligheder', '<ul class="option-admin-list"></ul>' +
@@ -333,18 +345,25 @@ $(function () {
             (isDate
                 ? '<div class="field-row add-date-row"><label class="field"><span>Dato</span><input type="date" name="date" required></label>' +
                   '<label class="field"><span>Fra (valgfri)</span><input type="time" name="start"></label>' +
-                  '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label></div>'
+                  '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label>' +
+                  '<label class="field"><span>Hold</span>' + catSelect('category', '') + '</label></div>'
                 : '<label class="field"><span>Tekst</span><input type="text" name="label" maxlength="200" required></label>') +
             '<div class="form-actions"><button type="submit" class="btn btn-primary">Tilføj</button></div></form>');
 
         function list() {
             $m.find('.option-admin-list').html(data.options.map(function (o) {
-                return '<li><span>' + esc(A.optionLabel(o, data.poll.type)) + '</span>' +
+                var label = isDate ? A.fmtDate(o.date, true) + (o.start ? ', ' + A.fmtTime(o) : '') : o.label;
+                return '<li><span>' + esc(label) + '</span>' +
+                    (isDate ? ' ' + catSelect('', o.category || '', o.id) : '') +
                     (data.results_hidden ? '' : ' <span class="muted small">' + o.yes + ' ja</span>') +
                     ' <button type="button" class="icon-btn del-option" data-id="' + o.id + '" aria-label="Slet">🗑</button></li>';
             }).join(''));
         }
         list();
+        $m.on('change', '.option-cat', function () {
+            A.api('update_option', base({ option_id: $(this).data('id'), category: $(this).val() }))
+                .done(function () { A.toast('Holdet er ændret', 'success'); load(); });
+        });
         $m.on('click', '.del-option', function () {
             if (!confirm('Slet muligheden? Svar på den forsvinder også.')) return;
             A.api('delete_option', base({ option_id: $(this).data('id') })).done(function () { load().done(list); });
@@ -352,7 +371,7 @@ $(function () {
         $m.on('submit', '.add-option-form', function (e) {
             e.preventDefault();
             var f = this;
-            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value } : { label: f.label.value };
+            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value, category: f.category.value } : { label: f.label.value };
             if (isDate ? !opt.date : !$.trim(opt.label)) { A.toast('Udfyld feltet', 'error'); return; }
             A.api('add_options', base({ options: [opt] })).done(function () {
                 if (!isDate) f.label.value = '';

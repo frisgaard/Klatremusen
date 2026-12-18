@@ -49,7 +49,9 @@ window.klatremusen = (function ($) {
     }
 
     function optionLabel(o, type) {
-        return type === 'date' ? fmtDate(o.date, true) + (o.start ? ', ' + fmtTime(o) : '') : o.label;
+        return type === 'date'
+            ? fmtDate(o.date, true) + (o.start ? ', ' + fmtTime(o) : '') + (o.category_label ? ' – ' + o.category_label : '')
+            : o.label;
     }
 
     function api(action, payload, method) {

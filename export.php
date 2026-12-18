@@ -49,7 +49,7 @@ if ($format === 'ics') {
         $lines[] = 'DTSTART;VALUE=DATE:' . $d->format('Ymd');
         $lines[] = 'DTEND;VALUE=DATE:' . $d->modify('+1 day')->format('Ymd');
     }
-    $lines[] = 'SUMMARY:' . $esc($poll['title']);
+    $lines[] = 'SUMMARY:' . $esc($poll['title'] . (category_label($opt['category']) !== '' ? ' – ' . category_label($opt['category']) : ''));
     if ($poll['description'] !== '') {
         $lines[] = 'DESCRIPTION:' . $esc($poll['description']);
     }

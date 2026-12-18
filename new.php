@@ -19,7 +19,7 @@ page_header('Ny afstemning', 'page-create');
     <p>Vælg mulige tidspunkter, del linket, og se hvornår flest kan.</p>
 </section>
 
-<form id="create-form" class="card" novalidate>
+<form id="create-form" class="card" novalidate data-categories="<?= h(json_encode(OPTION_CATEGORIES, JSON_UNESCAPED_UNICODE)) ?>">
     <div class="step">
         <h2><span class="step-no">1</span> Hvad skal I aftale?</h2>
         <label class="field">
@@ -50,7 +50,7 @@ page_header('Ny afstemning', 'page-create');
         </div>
 
         <div class="pane" data-pane="date">
-            <p class="hint">Klik på de datoer der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå som "hele dagen".</p>
+            <p class="hint">Klik på de datoer der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå som "hele dagen". Vælg for hver dato, om det er et <strong>K1</strong>-hold eller <strong>Ny i klatring</strong>.</p>
             <div class="date-picker">
                 <div id="calendar" class="calendar"></div>
                 <div class="date-list-wrap">

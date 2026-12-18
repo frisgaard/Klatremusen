@@ -263,3 +263,11 @@ select:disabled { background: #f1f3f7; color: var(--muted); }
     .topbar-inner { height: auto; min-height: 58px; padding-top: 6px; padding-bottom: 6px; flex-wrap: wrap; gap: 6px; }
     .topbar { position: static; }
 }
+
+/* ---------- Hold pr. dato (K1 / Ny i klatring) ---------- */
+.date-item-tools { display: flex; align-items: center; gap: 6px; }
+.date-cat { padding: 4px 8px; font-size: .88rem; }
+.pill-cat { margin-top: 6px; white-space: nowrap; }
+.cat-k1 { background: #e0e7ff; color: #3730a3; }
+.cat-ny { background: #fce7f3; color: #9d174d; }
+.option-admin-list select { padding: 4px 8px; font-size: .88rem; }

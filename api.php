@@ -15,7 +15,7 @@ header('Cache-Control: no-store');
  */
 const ACTIONS = [
     'get_poll' => 'ok', 'create_poll' => 'ok', 'update_poll' => 'ok', 'add_options' => 'ok',
-    'delete_option' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'delete_option' => 'ok', 'update_option' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
     'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
@@ -206,7 +206,8 @@ function normalize_options(string $type, $raw, array $existing = []): array
                 continue;
             }
             $seen[$k] = true;
-            $out[] = ['label' => '', 'date' => $d, 'start' => $s ?: null, 'end' => $e ?: null];
+            $out[] = ['label' => '', 'date' => $d, 'start' => $s ?: null, 'end' => $e ?: null,
+                      'category' => in_category($o)];
         } else {
             $l = trim(preg_replace('/\s+/u', ' ', (string)($o['label'] ?? '')) ?? '');
             if ($l === '') {
@@ -220,7 +221,7 @@ function normalize_options(string $type, $raw, array $existing = []): array
                 continue;
             }
             $seen[$k] = true;
-            $out[] = ['label' => $l, 'date' => null, 'start' => null, 'end' => null];
+            $out[] = ['label' => $l, 'date' => null, 'start' => null, 'end' => null, 'category' => null];
         }
     }
     if (count($existing) + count($out) > 150) {
@@ -229,11 +230,24 @@ function normalize_options(string $type, $raw, array $existing = []): array
     return $out;
 }
 
+/** Hold for en dato: '' / null = intet hold, ellers en nøgle fra OPTION_CATEGORIES */
+function in_category(array $o): ?string
+{
+    $c = (string)($o['category'] ?? '');
+    if ($c === '') {
+        return null;
+    }
+    if (!isset(OPTION_CATEGORIES[$c])) {
+        throw new ApiError('Ugyldigt hold', 422);
+    }
+    return $c;
+}
+
 function insert_options(string $pollId, array $opts, int $startPos = 0): void
 {
-    $st = db()->prepare('INSERT INTO options (poll_id, position, label, date, start_time, end_time) VALUES (?,?,?,?,?,?)');
+    $st = db()->prepare('INSERT INTO options (poll_id, position, label, date, start_time, end_time, category) VALUES (?,?,?,?,?,?,?)');
     foreach ($opts as $i => $o) {
-        $st->execute([$pollId, $startPos + $i, $o['label'], $o['date'], $o['start'], $o['end']]);
+        $st->execute([$pollId, $startPos + $i, $o['label'], $o['date'], $o['start'], $o['end'], $o['category']]);
     }
 }
 
@@ -316,6 +330,8 @@ function action_get_poll(array $in, array $user): array
             'date'  => $o['date'],
             'start' => $o['start_time'],
             'end'   => $o['end_time'],
+            'category'       => $o['category'],
+            'category_label' => category_label($o['category']),
             'yes'   => $hidden ? null : ($yes[$oid] ?? 0),
             'maybe' => $hidden ? null : ($maybe[$oid] ?? 0),
             'full'  => $limit !== null && ($yes[$oid] ?? 0) >= $limit,
@@ -363,6 +379,7 @@ function action_get_poll(array $in, array $user): array
             'can_vote'         => !$poll['closed'] && !$passed,
         ],
         'me'             => ['id' => (int)$user['id'], 'name' => $user['name']],
+        'categories'     => OPTION_CATEGORIES,
         'can_manage'     => $manage,
         'results_hidden' => $hidden,
         'own'            => $own ? ['id' => (int)$own['id']] : null,
@@ -467,6 +484,22 @@ function action_delete_option(array $in, array $user): array
     }
     if ((int)$poll['final_option_id'] === $oid) {
         db()->prepare('UPDATE polls SET final_option_id = NULL WHERE id = ?')->execute([$poll['id']]);
+    }
+    touch_poll($poll['id']);
+    return [];
+}
+
+function action_update_option(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    if ($poll['type'] !== 'date') {
+        throw new ApiError('Hold kan kun bruges i datoafstemninger', 422);
+    }
+    $st = db()->prepare('UPDATE options SET category = ? WHERE id = ? AND poll_id = ?');
+    $st->execute([in_category($in), (int)($in['option_id'] ?? 0), $poll['id']]);
+    if ($st->rowCount() === 0) {
+        throw new ApiError('Muligheden findes ikke', 404);
     }
     touch_poll($poll['id']);
     return [];

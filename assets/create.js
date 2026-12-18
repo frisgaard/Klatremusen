@@ -5,6 +5,17 @@ $(function () {
     var $form = $('#create-form');
     var type = 'date';
     var selected = {};                 // 'YYYY-MM-DD' -> [{start, end}]
+    var categories = {};               // 'YYYY-MM-DD' -> 'k1' | 'ny' | ''  (hold for datoen)
+    var CATS = $form.data('categories') || {};
+
+    function categorySelect(k) {
+        var cur = categories[k] || '';
+        return '<select class="date-cat" aria-label="Hold for ' + esc(A.fmtDate(k, true)) + '">' +
+            '<option value="">Intet hold</option>' +
+            Object.keys(CATS).map(function (c) {
+                return '<option value="' + esc(c) + '"' + (c === cur ? ' selected' : '') + '>' + esc(CATS[c]) + '</option>';
+            }).join('') + '</select>';
+    }
     var today = A.ymd(new Date());
     var view = new Date(); view.setDate(1);
 
@@ -66,13 +77,17 @@ $(function () {
             var slots = selected[k];
             return '<div class="date-item" data-date="' + k + '">' +
                 '<div class="date-item-head"><strong>' + esc(A.fmtDate(k, true)) + '</strong>' +
-                '<button type="button" class="icon-btn date-remove" aria-label="Fjern dato">×</button></div>' +
+                '<span class="date-item-tools">' + categorySelect(k) +
+                '<button type="button" class="icon-btn date-remove" aria-label="Fjern dato">×</button></span></div>' +
                 (slots.length ? slots.map(slotHtml).join('') : '<div class="muted small">Hele dagen</div>') +
                 '<button type="button" class="link-btn slot-add">+ Tilføj tidspunkt</button></div>';
         }).join(''));
     }
 
     $('#date-list')
+        .on('change', '.date-cat', function () {
+            categories[$(this).closest('.date-item').data('date')] = $(this).val();
+        })
         .on('click', '.date-remove', function () {
             delete selected[$(this).closest('.date-item').data('date')];
             renderCalendar(); renderDates();
@@ -111,7 +126,7 @@ $(function () {
         A.toast('Tidspunkterne er kopieret');
     });
     $('#clear-dates').on('click', function () {
-        if (confirm('Fjern alle valgte datoer?')) { selected = {}; renderCalendar(); renderDates(); }
+        if (confirm('Fjern alle valgte datoer?')) { selected = {}; categories = {}; renderCalendar(); renderDates(); }
     });
 
     /* ---------- Tekstvalg ---------- */
@@ -151,8 +166,9 @@ $(function () {
         var out = [];
         Object.keys(selected).sort().forEach(function (k) {
             var slots = selected[k].filter(function (s) { return s.start || s.end; });
-            if (!slots.length) out.push({ date: k });
-            slots.forEach(function (s) { out.push({ date: k, start: s.start, end: s.end }); });
+            var cat = categories[k] || '';
+            if (!slots.length) out.push({ date: k, category: cat });
+            slots.forEach(function (s) { out.push({ date: k, start: s.start, end: s.end, category: cat }); });
         });
         return out;
     }

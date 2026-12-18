@@ -32,6 +32,14 @@ header('Referrer-Policy: same-origin');
 header('X-Frame-Options: SAMEORIGIN');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
 
+/** Hold, som arrangøren kan knytte til hver dato i en datoafstemning */
+const OPTION_CATEGORIES = ['k1' => 'K1', 'ny' => 'Ny i klatring'];
+
+function category_label(?string $key): string
+{
+    return OPTION_CATEGORIES[(string)$key] ?? '';
+}
+
 final class ApiError extends RuntimeException
 {
     public function __construct(string $message, int $status = 400)
@@ -70,6 +78,18 @@ function migrate(PDO $pdo): void
     if ($version < 2) {
         migrate_v2($pdo);
     }
+    if ($version < 3) {
+        migrate_v3($pdo);
+    }
+}
+
+/** v3: hold (K1 / Ny i klatring) pr. dato */
+function migrate_v3(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec('ALTER TABLE options ADD COLUMN category TEXT');
+    $pdo->exec('PRAGMA user_version = 3');
+    $pdo->commit();
 }
 
 function migrate_v1(PDO $pdo): void
@@ -268,6 +288,9 @@ function option_label(array $o, string $type): string
     $s = $days[(int)$d->format('w')] . ' ' . $d->format('j') . '. ' . $months[(int)$d->format('n') - 1] . ' ' . $d->format('Y');
     if (!empty($o['start_time'])) {
         $s .= ' ' . $o['start_time'] . (!empty($o['end_time']) ? '–' . $o['end_time'] : '');
+    }
+    if (category_label($o['category'] ?? null) !== '') {
+        $s .= ' (' . category_label($o['category']) . ')';
     }
     return $s;
 }
