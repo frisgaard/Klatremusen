@@ -1,7 +1,7 @@
 /* Forside: opret afstemning + "Dine afstemninger" */
 $(function () {
     'use strict';
-    var A = window.Klatremusen, esc = A.esc;
+    var A = window.klatremusen, esc = A.esc;
     var $form = $('#create-form');
     var type = 'date';
     var selected = {};                 // 'YYYY-MM-DD' -> [{start, end}]

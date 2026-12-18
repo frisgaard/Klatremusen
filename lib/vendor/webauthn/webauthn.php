@@ -2,19 +2,19 @@
 
 namespace lbuchs\WebAuthn;
 use lbuchs\WebAuthn\Binary\ByteBuffer;
-require_once 'WebAuthnException.php';
-require_once 'Binary/ByteBuffer.php';
-require_once 'Attestation/AttestationObject.php';
-require_once 'Attestation/AuthenticatorData.php';
-require_once 'Attestation/Format/FormatBase.php';
-require_once 'Attestation/Format/None.php';
-require_once 'Attestation/Format/AndroidKey.php';
-require_once 'Attestation/Format/AndroidSafetyNet.php';
-require_once 'Attestation/Format/Apple.php';
-require_once 'Attestation/Format/Packed.php';
-require_once 'Attestation/Format/Tpm.php';
-require_once 'Attestation/Format/U2f.php';
-require_once 'CBOR/CborDecoder.php';
+require_once __DIR__ . '/webauthn-exception.php';
+require_once __DIR__ . '/binary/byte-buffer.php';
+require_once __DIR__ . '/attestation/attestation-object.php';
+require_once __DIR__ . '/attestation/authenticator-data.php';
+require_once __DIR__ . '/attestation/format/format-base.php';
+require_once __DIR__ . '/attestation/format/none.php';
+require_once __DIR__ . '/attestation/format/android-key.php';
+require_once __DIR__ . '/attestation/format/android-safetynet.php';
+require_once __DIR__ . '/attestation/format/apple.php';
+require_once __DIR__ . '/attestation/format/packed.php';
+require_once __DIR__ . '/attestation/format/tpm.php';
+require_once __DIR__ . '/attestation/format/u2f.php';
+require_once __DIR__ . '/cbor/cbor-decoder.php';
 
 /**
  * WebAuthn

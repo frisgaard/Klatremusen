@@ -1,7 +1,7 @@
 /* Min konto: navn, adgangskode, sikkerhedsnøgler (FIDO2) og backup-koder */
 $(function () {
     'use strict';
-    var A = window.Klatremusen, esc = A.esc;
+    var A = window.klatremusen, esc = A.esc;
     var $app = $('#account-app');
     var data = null;
 

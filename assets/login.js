@@ -1,7 +1,7 @@
 /* Andet login-trin: FIDO2-sikkerhedsnøgle eller backup-kode */
 $(function () {
     'use strict';
-    var A = window.Klatremusen;
+    var A = window.klatremusen;
     var $box = $('#mfa');
     if (!$box.length) return;
     var next = $box.data('next') || 'index.php';

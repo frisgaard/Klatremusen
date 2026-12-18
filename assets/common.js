@@ -1,5 +1,5 @@
-/* Fælles hjælpefunktioner for Klatremusen */
-window.Klatremusen = (function ($) {
+/* Fælles hjælpefunktioner for klatremusen */
+window.klatremusen = (function ($) {
     'use strict';
 
     var csrf = $('meta[name="csrf-token"]').attr('content');

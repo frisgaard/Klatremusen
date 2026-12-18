@@ -1,4 +1,4 @@
-# Klatremusen – en simpel, selvhostet Doodle-erstatning
+# klatremusen – en simpel, selvhostet Doodle-erstatning
 
 Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
 
@@ -72,7 +72,7 @@ Det bedste er at flytte `DB_PATH` i `config.php` uden for webroden.
 | `export.php` | CSV- og ICS-eksport |
 | `lib/bootstrap.php` | Database, skema/migreringer og hjælpefunktioner |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
-| `lib/webauthn.php` + `lib/WebAuthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
+| `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
 | `login.php`, `accept.php`, `setup.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode, første admin |
 | `users.php` / `assets/users.js` | Brugeradministration |
 | `account.php` / `assets/account.js` | Min konto: navn, adgangskode, sikkerhedsnøgler, backup-koder |

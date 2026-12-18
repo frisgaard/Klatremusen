@@ -2,11 +2,11 @@
 declare(strict_types=1);
 
 /*
- * FIDO2 / WebAuthn via lbuchs/WebAuthn (MIT, ligger i lib/WebAuthn).
+ * FIDO2 / WebAuthn via lbuchs/WebAuthn (MIT, ligger i lib/vendor/webauthn).
  * Sikkerhedsnøgler bruges som andet login-trin for administratorer og koordinatorer.
  */
 
-require_once __DIR__ . '/WebAuthn/WebAuthn.php';
+require_once __DIR__ . '/vendor/webauthn/webauthn.php';
 
 use lbuchs\WebAuthn\Binary\ByteBuffer;
 use lbuchs\WebAuthn\WebAuthn;

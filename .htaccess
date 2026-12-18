@@ -1,4 +1,4 @@
 Options -Indexes
-<FilesMatch "^(config\.php|README\.md)$">
+<FilesMatch "^(config\.php|readme\.md)$">
     Require all denied
 </FilesMatch>

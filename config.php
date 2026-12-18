@@ -1,6 +1,6 @@
 <?php
-// Grundlæggende indstillinger for Klatremusen
-const APP_NAME     = 'Klatremusen';
+// Grundlæggende indstillinger for klatremusen
+const APP_NAME     = 'klatremusen';
 const APP_TIMEZONE = 'Europe/Copenhagen';
 
 // Den offentlige adresse, fx 'https://klatremusen.example.dk' (uden / til sidst).
@@ -8,7 +8,7 @@ const APP_TIMEZONE = 'Europe/Copenhagen';
 // Tom = udledes af forespørgslen.
 const APP_URL = '';
 
-// Afsenderadresse til invitationer og nulstillingslinks, fx 'Klatremusen <noreply@example.dk>'.
+// Afsenderadresse til invitationer og nulstillingslinks, fx 'klatremusen <noreply@example.dk>'.
 // Tom = der sendes ingen mails; administratoren får i stedet et link, som kan kopieres.
 const MAIL_FROM = '';
 
