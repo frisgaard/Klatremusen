@@ -49,18 +49,29 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 
 ## Installation
-1. Kopiér mappen til webserveren (Apache eller nginx med PHP 8.1+, udvidelserne `pdo_sqlite` og `mbstring`).
+1. Kopiér mappen til webserveren (Apache eller nginx med PHP 8.1+ og udvidelserne `pdo_sqlite`, `mbstring` og `openssl`).
 2. Giv webserveren skriveadgang til `data/` (fx `chown www-data data`).
 3. Åbn siden. Databasen oprettes automatisk.
 
 Prøv det lokalt: `php -S localhost:8000` i mappen, og åbn derefter http://localhost:8000
 
-**nginx:** `.htaccess` virker ikke. Tilføj i stedet:
+### Adgangsspærring
+**Apache:** al spærring står i `.htaccess` i roden. Den kræver `mod_rewrite` og `AllowOverride All` for mappen. Den spærrer:
+- mapperne `data/`, `lib/` og `bin/`
+- alle skjulte filer og mapper (`.git`, `.gitignore`, `.htaccess`, `.env` …), undtagen `.well-known` til fx Let's Encrypt
+- `config.php`, `config.local.php`, `readme.md` og filer som `*.sqlite`, `*.bak`, `*.log`, `*.sql`
+- mappeoversigter
+
+Mangler `mod_rewrite`, giver siden fejl 500 i stedet for at åbne for alt. Er `AllowOverride` slået fra, ignorerer Apache filen helt. Tjek derfor efter installationen, at fx `https://dit-domæne/data/` og `https://dit-domæne/.git/config` svarer 403.
+
+**nginx:** `.htaccess` virker ikke. Tilføj i stedet i `server`-blokken:
 ```
-location ~ ^/(data|lib|bin)/ { deny all; }
-location = /config.php { deny all; }
+location ~ ^/(data|lib|bin)(/|$) { deny all; }
+location ~ /\.(?!well-known/) { deny all; }
+location ~ ^/(config(\.local)?\.php|readme\.md)$ { deny all; }
+location ~ \.(sqlite|sqlite-wal|sqlite-shm|db|bundle|log|bak|old|orig|swp|dist|sql|sh|ini|md)$ { deny all; }
 ```
-Det bedste er at flytte `DB_PATH` i `config.php` uden for webroden.
+Det bedste er stadig at flytte `DB_PATH` i `config.php` uden for webroden.
 
 ## Filer
 | Fil | Indhold |

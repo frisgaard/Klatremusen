@@ -1,4 +1,46 @@
+# ============================================================================
+#  klatremusen – al adgangsspærring for Apache samlet ét sted
+#
+#  Kræver "AllowOverride All" (eller mindst "AllowOverride FileInfo AuthConfig
+#  Options Indexes") for mappen. Uden det ignoreres filen, og data/, lib/ og
+#  .git bliver tilgængelige for alle.
+#
+#  mod_rewrite er bevidst IKKE pakket ind i <IfModule>: mangler modulet, giver
+#  siden fejl 500 i stedet for at åbne for alt.
+#
+#  Bruger du nginx, gælder denne fil ikke – se readme.md.
+# ============================================================================
+
+# Ingen mappeoversigter
 Options -Indexes
-<FilesMatch "^(config\.php|readme\.md)$">
-    Require all denied
+
+RewriteEngine On
+
+# 1. Interne mapper: database, PHP-biblioteker og kommandolinjeværktøjer
+RewriteRule ^(data|lib|bin)(/|$) - [F,L]
+
+# 2. Skjulte filer og mapper (.git, .gitignore, .htaccess, .env …)
+#    – undtagen .well-known, som bruges til fx Let's Encrypt-certifikater
+RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+
+# 3. Enkeltfiler der aldrig må hentes direkte
+<FilesMatch "^(config(\.local)?\.php|readme\.md|.*\.(sqlite|sqlite-wal|sqlite-shm|db|bundle|log|bak|old|orig|swp|dist|sql|sh|ini|md))$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# 4. Skjulte filer spærres også, selv hvis mod_rewrite-reglen ovenfor omgås
+<FilesMatch "^\.(?!well-known$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
 </FilesMatch>

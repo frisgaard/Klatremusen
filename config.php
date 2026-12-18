@@ -19,5 +19,5 @@ const SESSION_IDLE_TIMEOUT = 8 * 3600;
 const PASSWORD_MIN_LENGTH = 10;
 
 // SQLite-databasen oprettes automatisk. Mappen skal være skrivbar for webserveren
-// og bør ligge uden for webroden i produktion (eller være beskyttet, se data/.htaccess).
+// og bør ligge uden for webroden i produktion (data/ er spærret i .htaccess).
 define('DB_PATH', __DIR__ . '/data/klatremusen.sqlite');

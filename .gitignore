@@ -1,6 +1,6 @@
 # Databasen indeholder brugere, adgangskode-hashes og svar – må aldrig i git
 data/*
-!data/.htaccess
+!data/.gitkeep
 *.sqlite
 *.sqlite-*
 
