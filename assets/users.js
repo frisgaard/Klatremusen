@@ -1,7 +1,7 @@
 /* Brugeradministration (kun administratorer) */
 $(function () {
     'use strict';
-    var A = window.Aftalt, esc = A.esc;
+    var A = window.Klatremusen, esc = A.esc;
     var $app = $('#users-app');
     var data = null;
 

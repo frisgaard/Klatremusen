@@ -1,7 +1,7 @@
 /* Afstemningsside: stem, se resultater, kommentarer og administration */
 $(function () {
     'use strict';
-    var A = window.Aftalt, esc = A.esc;
+    var A = window.Klatremusen, esc = A.esc;
     var $app = $('#poll-app');
     var pollId = String($app.data('poll'));
     var isNew = String($app.data('new')) === '1';
@@ -21,7 +21,7 @@ $(function () {
                 data = d;
                 if (editing && !d.poll.can_vote) editing = null;
                 if (!editing) startDefaultEditing();
-                document.title = d.poll.title + ' · Aftalt';
+                document.title = d.poll.title + ' · Klatremusen';
                 render();
             })
             .fail(function (msg, status) {

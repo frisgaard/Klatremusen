@@ -58,7 +58,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $db->exec('COMMIT');
         } catch (Throwable $e) {
             $db->exec('ROLLBACK');
-            error_log('[aftalt] accept: ' . $e->getMessage());
+            error_log('[klatremusen] accept: ' . $e->getMessage());
             redirect('accept.php?token=' . rawurlencode($raw));
         }
         $st = $db->prepare('SELECT * FROM users WHERE id = ?');

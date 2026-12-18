@@ -1,4 +1,4 @@
-# Aftalt – en simpel, selvhostet Doodle-erstatning
+# Klatremusen – en simpel, selvhostet Doodle-erstatning
 
 Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
 
@@ -21,7 +21,7 @@ Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
 Åbn siden. Når der ikke findes nogen brugere, vises en side, hvor du opretter den første administrator. Gør det med det samme efter installationen.
 
 ### FIDO2 kræver HTTPS
-Sikkerhedsnøgler virker kun over **HTTPS** (eller på `http://localhost` under udvikling). Sæt `APP_URL` i `config.php` til den præcise offentlige adresse, fx `https://aftalt.firma.dk`. Nøgler er bundet til domænet, så skifter du domæne, skal nøglerne registreres igen.
+Sikkerhedsnøgler virker kun over **HTTPS** (eller på `http://localhost` under udvikling). Sæt `APP_URL` i `config.php` til den præcise offentlige adresse, fx `https://klatremusen.firma.dk`. Nøgler er bundet til domænet, så skifter du domæne, skal nøglerne registreres igen.
 
 ### Nødadgang (kommandolinje)
 Hvis den eneste administrator har mistet både nøgle og backup-koder:

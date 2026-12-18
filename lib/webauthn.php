@@ -79,7 +79,7 @@ function wa_create_args(array $user): object
     $exclude = array_map(fn($c) => b64url_decode($c['credential_id']), wa_user_credentials((int)$user['id']));
     $w = wa();
     $args = $w->getCreateArgs(
-        hash('sha256', 'aftalt-user-' . $user['id'], true),
+        hash('sha256', 'klatremusen-user-' . $user['id'], true),
         $user['email'],
         $user['name'],
         120,
@@ -102,7 +102,7 @@ function wa_finish_create(array $user, array $in, string $name): void
     try {
         $data = wa()->processCreate($clientDataJSON, $attestation, $challenge, false, true, false);
     } catch (Throwable $e) {
-        error_log('[aftalt] webauthn create: ' . $e->getMessage());
+        error_log('[klatremusen] webauthn create: ' . $e->getMessage());
         throw new ApiError('Sikkerhedsnøglen kunne ikke registreres: ' . $e->getMessage(), 400);
     }
     $credId = b64url_encode($data->credentialId);
@@ -153,7 +153,7 @@ function wa_finish_get(array $user, array $in): void
             true
         );
     } catch (Throwable $e) {
-        error_log('[aftalt] webauthn get: ' . $e->getMessage());
+        error_log('[klatremusen] webauthn get: ' . $e->getMessage());
         throw new ApiError('Sikkerhedsnøglen kunne ikke bekræftes.', 403);
     }
     db()->prepare('UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ? WHERE id = ?')

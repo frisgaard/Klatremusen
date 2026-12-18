@@ -34,9 +34,9 @@ if ($format === 'ics') {
     $tz = new DateTimeZone(APP_TIMEZONE);
     $utc = new DateTimeZone('UTC');
     $lines = [
-        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Aftalt//DA', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Klatremusen//DA', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
         'BEGIN:VEVENT',
-        'UID:' . $poll['id'] . '-' . $opt['id'] . '@aftalt',
+        'UID:' . $poll['id'] . '-' . $opt['id'] . '@klatremusen',
         'DTSTAMP:' . (new DateTimeImmutable('now', $utc))->format('Ymd\THis\Z'),
     ];
     if ($opt['start_time']) {

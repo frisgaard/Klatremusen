@@ -78,7 +78,7 @@ try {
     http_response_code($e->getCode());
     echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
-    error_log('[aftalt] ' . $e);
+    error_log('[klatremusen] ' . $e);
     http_response_code(500);
     echo json_encode(['ok' => false, 'error' => 'Der opstod en serverfejl. Prøv igen.'], JSON_UNESCAPED_UNICODE);
 }

@@ -1,5 +1,5 @@
-/* Fælles hjælpefunktioner for Aftalt */
-window.Aftalt = (function ($) {
+/* Fælles hjælpefunktioner for Klatremusen */
+window.Klatremusen = (function ($) {
     'use strict';
 
     var csrf = $('meta[name="csrf-token"]').attr('content');
@@ -79,10 +79,10 @@ window.Aftalt = (function ($) {
 
     var store = {
         get: function (k, def) {
-            try { var v = JSON.parse(localStorage.getItem('aftalt.' + k)); return v == null ? def : v; } catch (e) { return def; }
+            try { var v = JSON.parse(localStorage.getItem('klatremusen.' + k)); return v == null ? def : v; } catch (e) { return def; }
         },
-        set: function (k, v) { try { localStorage.setItem('aftalt.' + k, JSON.stringify(v)); } catch (e) { /* privat tilstand */ } },
-        remove: function (k) { try { localStorage.removeItem('aftalt.' + k); } catch (e) { /* ignore */ } }
+        set: function (k, v) { try { localStorage.setItem('klatremusen.' + k, JSON.stringify(v)); } catch (e) { /* privat tilstand */ } },
+        remove: function (k) { try { localStorage.removeItem('klatremusen.' + k); } catch (e) { /* ignore */ } }
     };
 
     /** Husk afstemninger brugeren har oprettet/deltaget i (vises på forsiden) */
