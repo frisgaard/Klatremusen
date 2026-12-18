@@ -700,6 +700,7 @@ function action_account_get(array $in, array $user): array
         'keys'         => $keys,
         'codes_left'   => backup_codes_left((int)$user['id']),
         'levels'       => user_level_names((int)$user['id']),
+        'levels_inherited' => user_inherited_level_names((int)$user['id']),
     ];
 }
 
@@ -960,10 +961,32 @@ function action_user_reset_mfa(array $in, array $user): array
 
 /* ============================================= instruktørniveauer og kurser */
 
+/**
+ * Alle niveauer i træorden (forælder før børn), hver med parent_id, depth og
+ * inherits (id'erne på alle niveauer den arver fra, nærmeste først).
+ */
 function all_levels(): array
 {
-    return array_map(fn($l) => ['id' => (int)$l['id'], 'name' => $l['name']],
-        db()->query('SELECT id, name FROM instructor_levels ORDER BY name COLLATE NOCASE')->fetchAll());
+    $rows = db()->query('SELECT id, name, parent_id FROM instructor_levels ORDER BY name COLLATE NOCASE')->fetchAll();
+    $byId = [];
+    $children = [];
+    foreach ($rows as $r) {
+        $l = ['id' => (int)$r['id'], 'name' => $r['name'], 'parent_id' => $r['parent_id'] === null ? null : (int)$r['parent_id']];
+        $byId[$l['id']] = $l;
+    }
+    foreach ($byId as $l) {
+        $p = $l['parent_id'];
+        $children[($p !== null && isset($byId[$p])) ? $p : 0][] = $l['id'];
+    }
+    $out = [];
+    $walk = function (int $parent, int $depth, array $ancestors) use (&$walk, &$out, $byId, $children): void {
+        foreach ($children[$parent] ?? [] as $id) {
+            $out[] = $byId[$id] + ['depth' => $depth, 'inherits' => $ancestors];
+            $walk($id, $depth + 1, array_merge([$id], $ancestors));
+        }
+    };
+    $walk(0, 0, []);
+    return $out;
 }
 
 /** Liste af id'er fra input, kun eksisterende niveauer */
@@ -982,17 +1005,15 @@ function in_level_ids(array $in): array
 
 function action_levels_list(array $in, array $user): array
 {
-    $levels = db()->query('SELECT l.id, l.name,
+    $extra = [];
+    foreach (db()->query('SELECT l.id,
             (SELECT COUNT(*) FROM user_levels ul WHERE ul.level_id = l.id) AS users,
             (SELECT GROUP_CONCAT(c.name, \', \') FROM category_levels cl JOIN categories c ON c.id = cl.category_id
               WHERE cl.level_id = l.id) AS categories
-            FROM instructor_levels l ORDER BY l.name COLLATE NOCASE')->fetchAll();
-    foreach ($levels as &$l) {
-        $l['id'] = (int)$l['id'];
-        $l['users'] = (int)$l['users'];
-        $l['categories'] = (string)$l['categories'];
+            FROM instructor_levels l') as $r) {
+        $extra[(int)$r['id']] = ['users' => (int)$r['users'], 'categories' => (string)$r['categories']];
     }
-    unset($l);
+    $levels = array_map(fn($l) => $l + $extra[$l['id']], all_levels());
     return ['levels' => $levels, 'can_edit' => is_site_admin($user)];
 }
 
@@ -1000,30 +1021,52 @@ function action_level_save(array $in, array $user): array
 {
     $name = in_str($in, 'name', 80, 'Navn', true);
     $id = (int)($in['level_id'] ?? 0);
+    $parent = (int)($in['parent_id'] ?? 0) ?: null;
     $st = db()->prepare('SELECT 1 FROM instructor_levels WHERE name = ? AND id != ?');
     $st->execute([$name, $id]);
     if ($st->fetchColumn()) {
         throw new ApiError('Der findes allerede et niveau med det navn.', 409);
     }
+    if ($parent !== null) {
+        $parents = array_column(all_levels(), 'parent_id', 'id');
+        if (!array_key_exists($parent, $parents)) {
+            throw new ApiError('Det niveau, der skal arves fra, findes ikke.', 422);
+        }
+        // Forhindr ring: forælderen må ikke være niveauet selv eller et af dets underniveauer
+        for ($p = $parent, $n = 0; $p !== null && $n < 1000; $p = $parents[$p] ?? null, $n++) {
+            if ($p === $id) {
+                throw new ApiError('Et niveau kan ikke arve fra sig selv eller fra et af sine egne underniveauer.', 422);
+            }
+        }
+    }
     if ($id > 0) {
-        $st = db()->prepare('UPDATE instructor_levels SET name = ? WHERE id = ?');
-        $st->execute([$name, $id]);
+        $st = db()->prepare('UPDATE instructor_levels SET name = ?, parent_id = ? WHERE id = ?');
+        $st->execute([$name, $parent, $id]);
         if ($st->rowCount() === 0) {
             throw new ApiError('Niveauet findes ikke.', 404);
         }
     } else {
-        db()->prepare('INSERT INTO instructor_levels (name, created_at) VALUES (?, ?)')->execute([$name, now()]);
+        db()->prepare('INSERT INTO instructor_levels (name, parent_id, created_at) VALUES (?, ?, ?)')->execute([$name, $parent, now()]);
     }
     return [];
 }
 
 function action_level_delete(array $in, array $user): array
 {
-    $st = db()->prepare('DELETE FROM instructor_levels WHERE id = ?');
-    $st->execute([(int)($in['level_id'] ?? 0)]);
-    if ($st->rowCount() === 0) {
+    $id = (int)($in['level_id'] ?? 0);
+    $db = db();
+    $db->beginTransaction();
+    $st = $db->prepare('SELECT parent_id FROM instructor_levels WHERE id = ?');
+    $st->execute([$id]);
+    $row = $st->fetch();
+    if (!$row) {
+        $db->rollBack();
         throw new ApiError('Niveauet findes ikke.', 404);
     }
+    // Underniveauer arver herefter fra det slettede niveaus forælder, så kæden ikke brydes
+    $db->prepare('UPDATE instructor_levels SET parent_id = ? WHERE parent_id = ?')->execute([$row['parent_id'], $id]);
+    $db->prepare('DELETE FROM instructor_levels WHERE id = ?')->execute([$id]);
+    $db->commit();
     return [];
 }
 

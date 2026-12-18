@@ -28,7 +28,10 @@ $(function () {
             '<button type="submit" class="btn">Gem navn</button></form>' +
             '<p class="small"><strong>Dine instruktørniveauer:</strong> ' + ((data.levels || []).length
                 ? data.levels.map(function (n) { return '<span class="level-badge">' + esc(n) + '</span>'; }).join(' ')
-                : '<span class="muted">Ingen</span>') + ' <span class="muted">– tildeles af en administrator.</span></p></section>';
+                : '<span class="muted">Ingen</span>') +
+            ((data.levels_inherited || []).length ? ' <span class="muted">– inkl. arvede:</span> ' + data.levels_inherited.map(function (n) {
+                return '<span class="level-badge level-inherited">' + esc(n) + '</span>'; }).join(' ') : '') +
+            ' <span class="muted">– tildeles af en administrator.</span></p></section>';
 
         h += '<section class="card"><h2>Skift adgangskode</h2><form class="pw-form stack narrow">' +
             '<label class="field"><span>Nuværende adgangskode</span><input type="password" name="current" autocomplete="current-password" required></label>' +

@@ -282,6 +282,9 @@ select:disabled { background: #f1f3f7; color: var(--muted); }
 /* ---------- Instruktørniveauer ---------- */
 .level-badge { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #eef2f7; color: #334155;
     border: 1px solid #d5dde8; font-size: .82rem; white-space: nowrap; margin: 1px 0; }
+.level-inherited { background: #fff; color: #64748b; border-style: dashed; }
+.level-tree { display: inline-flex; align-items: center; gap: 6px; }
+.tree-mark { color: #94a3b8; }
 .badges { display: flex; flex-wrap: wrap; gap: 4px; }
 .checks { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }

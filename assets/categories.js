@@ -43,7 +43,7 @@ $(function () {
             return '<option value="' + esc(k) + '">' + esc(data.colors[k]) + '</option>';
         }).join('');
         var levels = data.levels.length ? data.levels.map(function (l) {
-            return '<label class="check"><input type="checkbox" name="level" value="' + l.id + '"> ' + esc(l.name) + '</label>';
+            return '<label class="check" style="padding-left:' + (l.depth * 22) + 'px"><input type="checkbox" name="level" value="' + l.id + '"> ' + esc(l.name) + '</label>';
         }).join('') : '<p class="muted small">Der er ingen instruktørniveauer endnu – opret dem under <a href="levels.php">Niveauer</a>.</p>';
         var $m = A.modal(c ? 'Rediger ' + c.name : 'Ny kursuskategori', '<form class="stack">' +
             '<label class="field"><span>Navn</span><input type="text" name="name" maxlength="60" required></label>' +
@@ -52,7 +52,7 @@ $(function () {
             '<input type="time" name="start" aria-label="Start"> – <input type="time" name="end" aria-label="Slut"></div>' +
             '<span class="muted small">Lad begge felter være tomme for “hele dagen”.</span></fieldset>' +
             '<fieldset class="field"><legend>Kræver instruktørniveauer</legend><div class="checks">' + levels + '</div>' +
-            '<span class="muted small">En bruger skal have alle de valgte niveauer for at se afstemninger med kurset.</span></fieldset>' +
+            '<span class="muted small">En bruger skal have alle de valgte niveauer – direkte eller gennem et højere niveau, der arver dem – for at se afstemninger med kurset. Vælg derfor det laveste niveau, der kan undervise på kurset.</span></fieldset>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
         var f = $m.find('form')[0];
         if (c) {

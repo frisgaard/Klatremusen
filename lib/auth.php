@@ -52,11 +52,22 @@ function is_staff(?array $u): bool
  */
 
 /** SQL-betingelse for afstemningen p: brugeren (parameter ?) kan dække alle dens datoer */
+/**
+ * Alle niveauer en bruger har i praksis: de tildelte plus alt de arver
+ * (forælder, forælderens forælder osv.). Bruges som underforespørgsel med brugerens id som parameter.
+ */
+const USER_EFFECTIVE_LEVELS_SQL = 'WITH RECURSIVE eff(id) AS (
+        SELECT ul.level_id FROM user_levels ul WHERE ul.user_id = ?
+        UNION
+        SELECT l.parent_id FROM instructor_levels l JOIN eff ON l.id = eff.id WHERE l.parent_id IS NOT NULL
+    ) SELECT id FROM eff';
+
+/** Afstemningen (alias p) indeholder intet kursus, som brugeren ikke kan dække */
 const POLL_COVERABLE_SQL = 'NOT EXISTS (
     SELECT 1 FROM options o
     JOIN category_levels cl ON cl.category_id = o.category_id
     WHERE o.poll_id = p.id
-      AND cl.level_id NOT IN (SELECT ul.level_id FROM user_levels ul WHERE ul.user_id = ?)
+      AND cl.level_id NOT IN (' . USER_EFFECTIVE_LEVELS_SQL . ')
 )';
 
 function can_view_poll(array $poll, ?array $u): bool
@@ -72,12 +83,21 @@ function can_view_poll(array $poll, ?array $u): bool
     return (bool)$st->fetchColumn();
 }
 
-/** Navnene på brugerens instruktørniveauer */
+/** Navnene på de niveauer brugeren har fået tildelt */
 function user_level_names(int $userId): array
 {
     $st = db()->prepare('SELECT l.name FROM user_levels ul JOIN instructor_levels l ON l.id = ul.level_id
                          WHERE ul.user_id = ? ORDER BY l.name COLLATE NOCASE');
     $st->execute([$userId]);
+    return $st->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/** Navnene på de niveauer brugeren har gennem arv, men ikke har fået tildelt direkte */
+function user_inherited_level_names(int $userId): array
+{
+    $st = db()->prepare('SELECT name FROM instructor_levels WHERE id IN (' . USER_EFFECTIVE_LEVELS_SQL . ')
+                         AND id NOT IN (SELECT level_id FROM user_levels WHERE user_id = ?) ORDER BY name COLLATE NOCASE');
+    $st->execute([$userId, $userId]);
     return $st->fetchAll(PDO::FETCH_COLUMN);
 }
 

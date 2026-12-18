@@ -131,6 +131,22 @@ function migrate(PDO $pdo): void
     if ($version < 4) {
         migrate_v4($pdo);
     }
+    if ($version < 5) {
+        migrate_v5($pdo);
+    }
+}
+
+/**
+ * v5: niveauerne bliver hierarkiske. Et niveau kan arve fra ét andet niveau
+ * og kan dermed alt det niveau kan (og det, det selv arver, osv.).
+ */
+function migrate_v5(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec('ALTER TABLE instructor_levels ADD COLUMN parent_id INTEGER REFERENCES instructor_levels(id) ON DELETE SET NULL');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS idx_levels_parent ON instructor_levels(parent_id)');
+    $pdo->exec('PRAGMA user_version = 5');
+    $pdo->commit();
 }
 
 /**

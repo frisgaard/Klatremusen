@@ -23,10 +23,17 @@ $(function () {
             '<span class="small ' + (u.codes_left <= 3 ? 'warn' : 'muted') + '">' + u.codes_left + ' koder</span>';
     }
 
+    /** Tildelte niveauer + de niveauer brugeren har gennem arv (vises lysere) */
     function levelBadges(u) {
-        var names = data.levels.filter(function (l) { return u.level_ids.indexOf(l.id) >= 0; })
-            .map(function (l) { return '<span class="level-badge">' + esc(l.name) + '</span>'; });
-        return names.length ? '<div class="badges">' + names.join(' ') + '</div>' : '<span class="muted small">Ingen</span>';
+        var inherited = {};
+        data.levels.forEach(function (l) {
+            if (u.level_ids.indexOf(l.id) >= 0) l.inherits.forEach(function (id) { inherited[id] = true; });
+        });
+        var out = data.levels.filter(function (l) { return u.level_ids.indexOf(l.id) >= 0; })
+            .map(function (l) { return '<span class="level-badge">' + esc(l.name) + '</span>'; })
+            .concat(data.levels.filter(function (l) { return inherited[l.id] && u.level_ids.indexOf(l.id) < 0; })
+                .map(function (l) { return '<span class="level-badge level-inherited" title="Arvet">' + esc(l.name) + '</span>'; }));
+        return out.length ? '<div class="badges">' + out.join(' ') + '</div>' : '<span class="muted small">Ingen</span>';
     }
 
     function render() {
@@ -117,9 +124,10 @@ $(function () {
             }
             var $lm = A.modal('Instruktørniveauer for ' + u.name, '<form class="stack"><div class="checks">' +
                 data.levels.map(function (l) {
-                    return '<label class="check"><input type="checkbox" name="level" value="' + l.id + '"' +
+                    return '<label class="check" style="padding-left:' + (l.depth * 22) + 'px"><input type="checkbox" name="level" value="' + l.id + '"' +
                         (u.level_ids.indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + '</label>';
                 }).join('') + '</div>' +
+                '<p class="muted small">Niveauerne arver nedefra: et niveau giver automatisk også de niveauer, det står under. Vælg derfor kun det højeste niveau.</p>' +
                 (u.role === 'user' ? '<p class="muted small">Brugeren ser kun afstemninger, hvor alle datoernes kurser kan dækkes med de valgte niveauer.</p>'
                     : '<p class="muted small">Koordinatorer og administratorer ser altid alle afstemninger.</p>') +
                 '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
