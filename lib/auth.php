@@ -1,0 +1,352 @@
+<?php
+declare(strict_types=1);
+
+/*
+ * Brugere, roller og login.
+ *
+ * Roller:
+ *   admin       – alt, inkl. brugeradministration
+ *   coordinator – kan oprette og administrere egne afstemninger
+ *   user        – kan stemme og kommentere
+ *
+ * Administratorer og koordinatorer skal bruge to-faktor (FIDO2-nøgle eller backup-kode).
+ * Sessionen markeres med $_SESSION['mfa'] = true, når andet trin er gennemført.
+ */
+
+const ROLES = ['admin' => 'Administrator', 'coordinator' => 'Koordinator', 'user' => 'Bruger'];
+const MFA_ROLES = ['admin', 'coordinator'];
+
+function role_label(string $role): string
+{
+    return ROLES[$role] ?? $role;
+}
+
+function role_requires_mfa(string $role): bool
+{
+    return in_array($role, MFA_ROLES, true);
+}
+
+function can_create_polls(?array $u): bool
+{
+    return $u !== null && in_array($u['role'], ['admin', 'coordinator'], true);
+}
+
+function is_site_admin(?array $u): bool
+{
+    return $u !== null && $u['role'] === 'admin';
+}
+
+function can_manage_poll(array $poll, ?array $u): bool
+{
+    if (!$u) {
+        return false;
+    }
+    return $u['role'] === 'admin'
+        || ($u['role'] === 'coordinator' && (int)($poll['owner_id'] ?? 0) === (int)$u['id']);
+}
+
+/* ------------------------------------------------------------------ session */
+
+/** Den indloggede bruger (uanset om andet login-trin er gennemført), eller null */
+function session_user(): ?array
+{
+    static $cache = false;
+    if ($cache !== false) {
+        return $cache;
+    }
+    $cache = null;
+    $uid = (int)($_SESSION['uid'] ?? 0);
+    if ($uid <= 0) {
+        return null;
+    }
+    $st = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $st->execute([$uid]);
+    $u = $st->fetch();
+    // Brugeren er slettet, eller rolle/adgangskode/2FA er ændret siden login
+    if (!$u || (int)$u['session_version'] !== (int)($_SESSION['sv'] ?? -1)) {
+        logout_user();
+        return null;
+    }
+    return $cache = $u;
+}
+
+function user_key_count(int $userId): int
+{
+    $st = db()->prepare('SELECT COUNT(*) FROM webauthn_credentials WHERE user_id = ?');
+    $st->execute([$userId]);
+    return (int)$st->fetchColumn();
+}
+
+/**
+ * 'none'   – ikke logget ind
+ * 'verify' – adgangskode OK, mangler sikkerhedsnøgle/backup-kode
+ * 'enroll' – adgangskode OK, men brugeren skal først registrere en sikkerhedsnøgle
+ * 'ok'     – fuldt logget ind
+ */
+function auth_state(?array $u = null): string
+{
+    $u = $u ?? session_user();
+    if (!$u) {
+        return 'none';
+    }
+    if (!role_requires_mfa($u['role']) || !empty($_SESSION['mfa'])) {
+        return 'ok';
+    }
+    return user_key_count((int)$u['id']) > 0 ? 'verify' : 'enroll';
+}
+
+/** Fuldt indlogget bruger eller null */
+function current_user(): ?array
+{
+    $u = session_user();
+    return ($u && auth_state($u) === 'ok') ? $u : null;
+}
+
+function login_user(array $u, bool $mfaDone): void
+{
+    session_regenerate_id(true);
+    $_SESSION['uid'] = (int)$u['id'];
+    $_SESSION['sv'] = (int)$u['session_version'];
+    $_SESSION['mfa'] = $mfaDone;
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    db()->prepare('UPDATE users SET last_login_at = ? WHERE id = ?')->execute([now(), $u['id']]);
+}
+
+function mark_mfa_done(): void
+{
+    session_regenerate_id(true);
+    $_SESSION['mfa'] = true;
+}
+
+function logout_user(): void
+{
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+}
+
+/** Ugyldiggør alle sessioner for en bruger (ved rolleskift, ny adgangskode, nulstillet 2FA) */
+function bump_session_version(int $userId): void
+{
+    db()->prepare('UPDATE users SET session_version = session_version + 1 WHERE id = ?')->execute([$userId]);
+    if ($userId === (int)($_SESSION['uid'] ?? 0)) {
+        $_SESSION['sv'] = (int)($_SESSION['sv'] ?? 0) + 1;
+    }
+}
+
+function safe_next(?string $next): string
+{
+    $next = (string)$next;
+    // Kun relative stier i samme app – ingen "//evil.com" eller "https://…"
+    if ($next === '' || !preg_match('#^[A-Za-z0-9_\-]+\.php(\?[^\s]*)?$#', $next)) {
+        return 'index.php';
+    }
+    return $next;
+}
+
+function redirect(string $to): never
+{
+    header('Location: ' . $to);
+    exit;
+}
+
+/** Til almindelige sider: send brugeren til login/2FA/nøgleregistrering efter behov */
+function require_page_login(bool $allowEnroll = false): array
+{
+    $u = session_user();
+    $state = auth_state($u);
+    if ($state === 'none') {
+        if (users_exist() === false) {
+            redirect('setup.php');
+        }
+        $here = basename($_SERVER['SCRIPT_NAME']) . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '');
+        redirect('login.php?next=' . rawurlencode($here));
+    }
+    if ($state === 'verify') {
+        redirect('login.php');
+    }
+    if ($state === 'enroll' && !$allowEnroll) {
+        redirect('account.php');
+    }
+    return $u;
+}
+
+function require_page_admin(): array
+{
+    $u = require_page_login();
+    if (!is_site_admin($u)) {
+        http_response_code(403);
+        exit('Kun administratorer har adgang til denne side.');
+    }
+    return $u;
+}
+
+function users_exist(): bool
+{
+    return (bool)db()->query('SELECT 1 FROM users LIMIT 1')->fetchColumn();
+}
+
+function admin_count(): int
+{
+    return (int)db()->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+}
+
+/* --------------------------------------------------------------- formularer */
+
+function csrf_field(): string
+{
+    return '<input type="hidden" name="csrf" value="' . h(csrf_token()) . '">';
+}
+
+function check_form_csrf(): void
+{
+    if (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(419);
+        exit('Formularen er udløbet. Gå tilbage, genindlæs siden og prøv igen.');
+    }
+}
+
+function validate_password(string $pw, string $confirm): ?string
+{
+    if (mb_strlen($pw) < PASSWORD_MIN_LENGTH) {
+        return 'Adgangskoden skal være på mindst ' . PASSWORD_MIN_LENGTH . ' tegn.';
+    }
+    if (strlen($pw) > 1000) {
+        return 'Adgangskoden er for lang.';
+    }
+    if ($pw !== $confirm) {
+        return 'De to adgangskoder er ikke ens.';
+    }
+    return null;
+}
+
+function hash_password(string $pw): string
+{
+    return password_hash($pw, PASSWORD_DEFAULT);
+}
+
+/* ---------------------------------------------------------- rate limiting */
+
+function client_ip(): string
+{
+    return (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+}
+
+function too_many_failures(string $key, int $max = 8, int $window = 900): bool
+{
+    db()->prepare('DELETE FROM auth_failures WHERE created_at < ?')->execute([time() - 86400]);
+    $st = db()->prepare('SELECT COUNT(*) FROM auth_failures WHERE k = ? AND created_at > ?');
+    $st->execute([$key, time() - $window]);
+    return (int)$st->fetchColumn() >= $max;
+}
+
+function record_failure(string ...$keys): void
+{
+    $st = db()->prepare('INSERT INTO auth_failures (k, created_at) VALUES (?, ?)');
+    foreach ($keys as $k) {
+        $st->execute([$k, time()]);
+    }
+}
+
+/* ------------------------------------------------- invitationer og nulstilling */
+
+function create_user_token(string $type, string $email, string $name, ?string $role, ?int $userId, ?int $createdBy): string
+{
+    $raw = bin2hex(random_bytes(24));
+    $ttl = $type === 'invite' ? '+7 days' : '+24 hours';
+    // Gamle, ubrugte links af samme type til samme e-mail gøres ugyldige
+    db()->prepare('DELETE FROM user_tokens WHERE type = ? AND email = ? COLLATE NOCASE AND used_at IS NULL')->execute([$type, $email]);
+    db()->prepare('INSERT INTO user_tokens (type, token_hash, email, name, role, user_id, created_by, created_at, expires_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)')
+        ->execute([$type, hash('sha256', $raw), $email, $name, $role, $userId, $createdBy, now(),
+                   (new DateTimeImmutable($ttl))->format('Y-m-d H:i:s')]);
+    return $raw;
+}
+
+function find_user_token(string $raw): ?array
+{
+    if (!preg_match('/^[a-f0-9]{48}$/', $raw)) {
+        return null;
+    }
+    $st = db()->prepare('SELECT * FROM user_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?');
+    $st->execute([hash('sha256', $raw), now()]);
+    return $st->fetch() ?: null;
+}
+
+/* --------------------------------------------------------------- backup-koder */
+
+function generate_backup_codes(int $userId): array
+{
+    $alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    $codes = [];
+    db()->prepare('DELETE FROM backup_codes WHERE user_id = ?')->execute([$userId]);
+    $st = db()->prepare('INSERT INTO backup_codes (user_id, code_hash) VALUES (?, ?)');
+    for ($i = 0; $i < 10; $i++) {
+        $c = '';
+        for ($j = 0; $j < 10; $j++) {
+            $c .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+        $code = substr($c, 0, 5) . '-' . substr($c, 5);
+        $codes[] = $code;
+        $st->execute([$userId, password_hash($code, PASSWORD_DEFAULT)]);
+    }
+    return $codes;
+}
+
+function use_backup_code(int $userId, string $code): bool
+{
+    $code = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $code) ?? '');
+    if (strlen($code) !== 10) {
+        return false;
+    }
+    $code = substr($code, 0, 5) . '-' . substr($code, 5);
+    $st = db()->prepare('SELECT id, code_hash FROM backup_codes WHERE user_id = ? AND used_at IS NULL');
+    $st->execute([$userId]);
+    foreach ($st->fetchAll() as $row) {
+        if (password_verify($code, $row['code_hash'])) {
+            $upd = db()->prepare('UPDATE backup_codes SET used_at = ? WHERE id = ? AND used_at IS NULL');
+            $upd->execute([now(), $row['id']]);
+            return $upd->rowCount() === 1;
+        }
+    }
+    return false;
+}
+
+function backup_codes_left(int $userId): int
+{
+    $st = db()->prepare('SELECT COUNT(*) FROM backup_codes WHERE user_id = ? AND used_at IS NULL');
+    $st->execute([$userId]);
+    return (int)$st->fetchColumn();
+}
+
+/* ---------------------------------------------------------------- URL og mail */
+
+function app_url(): string
+{
+    if (APP_URL !== '') {
+        return rtrim(APP_URL, '/');
+    }
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+    if (!preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$|^\[[0-9a-fA-F:]+\](:\d+)?$/', $host)) {
+        $host = 'localhost';
+    }
+    $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+    return ($https ? 'https' : 'http') . '://' . $host . $dir;
+}
+
+function send_mail(string $to, string $subject, string $body): bool
+{
+    if (MAIL_FROM === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+    $headers = [
+        'From: ' . MAIL_FROM,
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: 8bit',
+    ];
+    return @mail($to, mb_encode_mimeheader($subject, 'UTF-8'), $body, implode("\r\n", $headers));
+}

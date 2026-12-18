@@ -1,0 +1,81 @@
+# Aftalt – en simpel, selvhostet Doodle-erstatning
+
+Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
+
+## Brugere og roller
+| Rolle | Kan |
+|---|---|
+| **Bruger** | stemme og kommentere (kræver login) |
+| **Koordinator** | det samme + oprette og administrere sine egne afstemninger |
+| **Administrator** | det hele + administrere alle afstemninger og alle brugere |
+
+- Kun **administratorer** kan invitere brugere og ændre andre brugeres rolle, navn og e-mail. De kan også sende links til ny adgangskode, nulstille sikkerhedsnøgler og slette brugere.
+- Man kan **ikke slette sig selv** eller ændre sin egen rolle, og **den sidste administrator** kan hverken slettes eller degraderes.
+- **Administratorer og koordinatorer skal bruge to-faktor-login:** adgangskode + **FIDO2/WebAuthn-sikkerhedsnøgle** (YubiKey, Windows Hello, Touch ID eller en passkey på telefonen). De får desuden **10 backup-koder**, som hver kun virker én gang. Første nøgle registreres ved første login. Indtil da har kontoen kun adgang til siden "Min konto".
+- **Invitationer** gælder i 7 dage og kan kun bruges én gang. Er `MAIL_FROM` sat i `config.php`, sendes de som e-mail. Ellers får administratoren et link, der kan kopieres.
+- Når en brugers rolle eller adgangskode ændres, eller nøglerne nulstilles, bliver brugeren logget ud på alle enheder.
+- Login er beskyttet mod gætteforsøg (8 forkerte forsøg pr. konto pr. 15 minutter).
+- Afstemninger deles stadig via link, men man skal være logget ind for at se dem og stemme.
+
+### Første opstart
+Åbn siden. Når der ikke findes nogen brugere, vises en side, hvor du opretter den første administrator. Gør det med det samme efter installationen.
+
+### FIDO2 kræver HTTPS
+Sikkerhedsnøgler virker kun over **HTTPS** (eller på `http://localhost` under udvikling). Sæt `APP_URL` i `config.php` til den præcise offentlige adresse, fx `https://aftalt.firma.dk`. Nøgler er bundet til domænet, så skifter du domæne, skal nøglerne registreres igen.
+
+### Nødadgang (kommandolinje)
+Hvis den eneste administrator har mistet både nøgle og backup-koder:
+```
+php bin/admin.php list
+php bin/admin.php reset-2fa anne@firma.dk     # fjerner nøgler, så en ny kan registreres
+php bin/admin.php reset-link anne@firma.dk    # link til ny adgangskode
+php bin/admin.php make-admin kim@firma.dk
+php bin/admin.php create-admin ny@firma.dk "Navn"
+```
+
+## Funktioner
+- **Datoafstemninger** med klikbar kalender, valgfrie tidspunkter pr. dato og "kopiér tidspunkter til alle datoer"
+- **Tekstafstemninger** (fx restauranter, menuer)
+- Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
+- Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
+- **Arrangørpanel** for ejeren og administratorer: redigér titel og indstillinger, tilføj eller slet muligheder, slet svar og kommentarer
+- **Vælg endeligt tidspunkt** og luk afstemningen → deltagerne kan hente en **.ics-kalenderfil**
+- **Skjulte resultater** (kun arrangøren ser svarene)
+- **Begrænsning af antal "ja" pr. mulighed** (fx tilmelding til tider med få pladser)
+- **Svarfrist**
+- Kommentarer, **CSV-eksport** (åbner korrekt i dansk Excel), "Send på mail"-link
+- Forsiden viser "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger
+- Mobilvenligt layout, hvor navnekolonnen bliver stående når man scroller vandret
+- Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
+
+## Installation
+1. Kopiér mappen til webserveren (Apache eller nginx med PHP 8.1+, udvidelserne `pdo_sqlite` og `mbstring`).
+2. Giv webserveren skriveadgang til `data/` (fx `chown www-data data`).
+3. Åbn siden. Databasen oprettes automatisk.
+
+Prøv det lokalt: `php -S localhost:8000` i mappen, og åbn derefter http://localhost:8000
+
+**nginx:** `.htaccess` virker ikke. Tilføj i stedet:
+```
+location ~ ^/(data|lib|bin)/ { deny all; }
+location = /config.php { deny all; }
+```
+Det bedste er at flytte `DB_PATH` i `config.php` uden for webroden.
+
+## Filer
+| Fil | Indhold |
+|---|---|
+| `index.php` | Oversigt over afstemninger |
+| `assets/create.js` | Formularen til at oprette en afstemning |
+| `poll.php` / `assets/poll.js` | Afstemningsside (deltager og arrangør) |
+| `api.php` | JSON-API, som jQuery kalder |
+| `export.php` | CSV- og ICS-eksport |
+| `lib/bootstrap.php` | Database, skema/migreringer og hjælpefunktioner |
+| `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
+| `lib/webauthn.php` + `lib/WebAuthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
+| `login.php`, `accept.php`, `setup.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode, første admin |
+| `users.php` / `assets/users.js` | Brugeradministration |
+| `account.php` / `assets/account.js` | Min konto: navn, adgangskode, sikkerhedsnøgler, backup-koder |
+| `new.php` | Opret afstemning (koordinatorer og administratorer) |
+| `bin/admin.php` | Nødværktøj til kommandolinjen |
+| `assets/common.js` | Fælles jQuery-hjælpere (api, toast, modal, datoformat) |

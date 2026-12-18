@@ -1,0 +1,273 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../config.php';
+
+date_default_timezone_set(APP_TIMEZONE);
+mb_internal_encoding('UTF-8');
+
+if (session_status() === PHP_SESSION_NONE) {
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    session_name('aftalt_sid');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'httponly' => true,
+        'secure'   => $https,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+    // Log ud efter inaktivitet
+    if (isset($_SESSION['last_seen']) && time() - $_SESSION['last_seen'] > SESSION_IDLE_TIMEOUT) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+    }
+    $_SESSION['last_seen'] = time();
+}
+
+// Sikkerhedsheadere (admin-nøglen står i URL'en, så den må ikke lække via Referer)
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+header('X-Frame-Options: SAMEORIGIN');
+header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+
+final class ApiError extends RuntimeException
+{
+    public function __construct(string $message, int $status = 400)
+    {
+        parent::__construct($message, $status);
+    }
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    $dir = dirname(DB_PATH);
+    if (!is_dir($dir)) {
+        mkdir($dir, 0775, true);
+    }
+    $pdo = new PDO('sqlite:' . DB_PATH, null, null, [
+        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]);
+    $pdo->exec('PRAGMA foreign_keys = ON');
+    $pdo->exec('PRAGMA busy_timeout = 5000');
+    $pdo->exec('PRAGMA journal_mode = WAL');
+    migrate($pdo);
+    return $pdo;
+}
+
+function migrate(PDO $pdo): void
+{
+    $version = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+    if ($version < 1) {
+        migrate_v1($pdo);
+    }
+    if ($version < 2) {
+        migrate_v2($pdo);
+    }
+}
+
+function migrate_v1(PDO $pdo): void
+{
+    $pdo->exec(<<<SQL
+        CREATE TABLE IF NOT EXISTS polls (
+            id               TEXT PRIMARY KEY,
+            admin_key        TEXT NOT NULL,
+            title            TEXT NOT NULL,
+            description      TEXT NOT NULL DEFAULT '',
+            location         TEXT NOT NULL DEFAULT '',
+            author_name      TEXT NOT NULL DEFAULT '',
+            type             TEXT NOT NULL CHECK (type IN ('date','text')),
+            allow_maybe      INTEGER NOT NULL DEFAULT 1,
+            hide_results     INTEGER NOT NULL DEFAULT 0,
+            limit_per_option INTEGER,
+            deadline         TEXT,
+            closed           INTEGER NOT NULL DEFAULT 0,
+            final_option_id  INTEGER,
+            created_at       TEXT NOT NULL,
+            updated_at       TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS options (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+            position   INTEGER NOT NULL DEFAULT 0,
+            label      TEXT NOT NULL DEFAULT '',
+            date       TEXT,
+            start_time TEXT,
+            end_time   TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_options_poll ON options(poll_id);
+        CREATE TABLE IF NOT EXISTS participants (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            edit_token TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_participants_poll ON participants(poll_id);
+        CREATE TABLE IF NOT EXISTS votes (
+            participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+            option_id      INTEGER NOT NULL REFERENCES options(id) ON DELETE CASCADE,
+            value          INTEGER NOT NULL CHECK (value IN (0,1,2)),
+            PRIMARY KEY (participant_id, option_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_votes_option ON votes(option_id);
+        CREATE TABLE IF NOT EXISTS comments (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            body       TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_comments_poll ON comments(poll_id);
+        PRAGMA user_version = 1;
+    SQL);
+}
+
+/** v2: brugere, roller, invitationer, FIDO2-nøgler og backup-koder */
+function migrate_v2(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        CREATE TABLE IF NOT EXISTS users (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            email           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name            TEXT NOT NULL,
+            password_hash   TEXT NOT NULL,
+            role            TEXT NOT NULL CHECK (role IN ('admin','coordinator','user')),
+            session_version INTEGER NOT NULL DEFAULT 1,
+            created_at      TEXT NOT NULL,
+            last_login_at   TEXT
+        );
+        CREATE TABLE IF NOT EXISTS user_tokens (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            type        TEXT NOT NULL CHECK (type IN ('invite','reset')),
+            token_hash  TEXT NOT NULL UNIQUE,
+            email       TEXT NOT NULL,
+            name        TEXT NOT NULL DEFAULT '',
+            role        TEXT,
+            user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at  TEXT NOT NULL,
+            expires_at  TEXT NOT NULL,
+            used_at     TEXT
+        );
+        CREATE TABLE IF NOT EXISTS webauthn_credentials (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            credential_id TEXT NOT NULL UNIQUE,
+            public_key    TEXT NOT NULL,
+            sign_count    INTEGER NOT NULL DEFAULT 0,
+            name          TEXT NOT NULL DEFAULT '',
+            created_at    TEXT NOT NULL,
+            last_used_at  TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);
+        CREATE TABLE IF NOT EXISTS backup_codes (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            used_at   TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_backup_user ON backup_codes(user_id);
+        CREATE TABLE IF NOT EXISTS auth_failures (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            k          TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_failures ON auth_failures(k, created_at);
+        ALTER TABLE polls ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE participants ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_participants_user ON participants(poll_id, user_id);
+        ALTER TABLE comments ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        PRAGMA user_version = 2;
+    SQL);
+    $pdo->commit();
+}
+
+require_once __DIR__ . '/auth.php';
+
+function now(): string
+{
+    return (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
+}
+
+function h(?string $s): string
+{
+    return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function csrf_token(): string
+{
+    if (empty($_SESSION['csrf'])) {
+        $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf'];
+}
+
+function random_id(int $length = 10): string
+{
+    $alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    $max = strlen($alphabet) - 1;
+    $id = '';
+    for ($i = 0; $i < $length; $i++) {
+        $id .= $alphabet[random_int(0, $max)];
+    }
+    return $id;
+}
+
+function valid_poll_id(string $id): bool
+{
+    return (bool)preg_match('/^[A-Za-z0-9]{6,20}$/', $id);
+}
+
+function find_poll(string $id): ?array
+{
+    if (!valid_poll_id($id)) {
+        return null;
+    }
+    $st = db()->prepare('SELECT * FROM polls WHERE id = ?');
+    $st->execute([$id]);
+    $poll = $st->fetch();
+    return $poll ?: null;
+}
+
+function deadline_passed(array $poll): bool
+{
+    if (empty($poll['deadline'])) {
+        return false;
+    }
+    $d = DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $poll['deadline']);
+    return $d !== false && $d < new DateTimeImmutable('now');
+}
+
+function fetch_options(array $poll): array
+{
+    $order = $poll['type'] === 'date'
+        ? "date, COALESCE(start_time, ''), COALESCE(end_time, ''), id"
+        : 'position, id';
+    $st = db()->prepare("SELECT * FROM options WHERE poll_id = ? ORDER BY $order");
+    $st->execute([$poll['id']]);
+    return $st->fetchAll();
+}
+
+function option_label(array $o, string $type): string
+{
+    if ($type !== 'date') {
+        return $o['label'];
+    }
+    static $days = ['søn.', 'man.', 'tirs.', 'ons.', 'tors.', 'fre.', 'lør.'];
+    static $months = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
+    $d = new DateTimeImmutable($o['date']);
+    $s = $days[(int)$d->format('w')] . ' ' . $d->format('j') . '. ' . $months[(int)$d->format('n') - 1] . ' ' . $d->format('Y');
+    if (!empty($o['start_time'])) {
+        $s .= ' ' . $o['start_time'] . (!empty($o['end_time']) ? '–' . $o['end_time'] : '');
+    }
+    return $s;
+}

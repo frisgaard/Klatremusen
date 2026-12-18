@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/lib/bootstrap.php';
+require __DIR__ . '/lib/layout.php';
+
+$user = require_page_login();
+$uid = (int)$user['id'];
+
+$select = 'SELECT p.*, (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers,
+                  ou.name AS owner_name
+           FROM polls p LEFT JOIN users ou ON ou.id = p.owner_id';
+
+$st = db()->prepare("$select WHERE p.owner_id = ? ORDER BY p.created_at DESC");
+$st->execute([$uid]);
+$mine = $st->fetchAll();
+
+$st = db()->prepare("$select WHERE p.id IN (SELECT poll_id FROM participants WHERE user_id = ?)
+                     AND (p.owner_id IS NULL OR p.owner_id != ?) ORDER BY p.updated_at DESC");
+$st->execute([$uid, $uid]);
+$answered = $st->fetchAll();
+
+$all = [];
+if (is_site_admin($user)) {
+    $st = db()->prepare("$select WHERE p.owner_id IS NULL OR p.owner_id != ? ORDER BY p.created_at DESC LIMIT 200");
+    $st->execute([$uid]);
+    $all = $st->fetchAll();
+}
+
+function poll_status(array $p): string
+{
+    if ($p['closed']) {
+        return '<span class="badge badge-muted">Afsluttet</span>';
+    }
+    if (deadline_passed($p)) {
+        return '<span class="badge badge-warn">Frist overskredet</span>';
+    }
+    return '<span class="badge badge-ok">Åben</span>';
+}
+
+function poll_table(array $polls, bool $showOwner): void
+{
+    echo '<div class="table-scroll"><table class="list"><thead><tr><th>Titel</th>' . ($showOwner ? '<th>Arrangør</th>' : '')
+        . '<th>Status</th><th class="num">Svar</th><th>Oprettet</th></tr></thead><tbody>';
+    foreach ($polls as $p) {
+        echo '<tr><td><a href="poll.php?id=' . h($p['id']) . '">' . h($p['title']) . '</a></td>'
+            . ($showOwner ? '<td>' . h($p['owner_name'] ?? '–') . '</td>' : '')
+            . '<td>' . poll_status($p) . '</td><td class="num">' . (int)$p['answers'] . '</td>'
+            . '<td class="muted">' . h(substr($p['created_at'], 0, 10)) . '</td></tr>';
+    }
+    echo '</tbody></table></div>';
+}
+
+page_header(APP_NAME, 'page-home');
+?>
+<section class="hero hero-left">
+    <h1>Hej <?= h($user['name']) ?></h1>
+    <?php if (can_create_polls($user)): ?>
+        <a class="btn btn-primary btn-large" href="new.php">+ Opret ny afstemning</a>
+    <?php else: ?>
+        <p>Når en arrangør sender dig et link til en afstemning, kan du stemme her – du er allerede logget ind.</p>
+    <?php endif; ?>
+</section>
+
+<?php if (can_create_polls($user)): ?>
+<section class="card">
+    <h2>Mine afstemninger</h2>
+    <?php if ($mine): poll_table($mine, false); else: ?>
+        <p class="muted">Du har ikke oprettet nogen afstemninger endnu.</p>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
+
+<section class="card">
+    <h2>Afstemninger jeg har svaret på</h2>
+    <?php if ($answered): poll_table($answered, true); else: ?>
+        <p class="muted">Du har ikke svaret på nogen afstemninger endnu.</p>
+    <?php endif; ?>
+</section>
+
+<?php if (is_site_admin($user) && $all): ?>
+<section class="card">
+    <h2>Alle andre afstemninger <span class="muted small">(kun synligt for administratorer)</span></h2>
+    <?php poll_table($all, true); ?>
+</section>
+<?php endif; ?>
+<?php
+page_footer();

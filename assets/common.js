@@ -1,0 +1,186 @@
+/* Fælles hjælpefunktioner for Aftalt */
+window.Aftalt = (function ($) {
+    'use strict';
+
+    var csrf = $('meta[name="csrf-token"]').attr('content');
+    var DAYS = ['søn.', 'man.', 'tirs.', 'ons.', 'tors.', 'fre.', 'lør.'];
+    var DAYS_LONG = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
+    var MONTHS = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
+    var MONTHS_LONG = ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december'];
+
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /** Escaper tekst og gør links klikbare + bevarer linjeskift */
+    function richText(s) {
+        return esc(s)
+            .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
+            .replace(/\n/g, '<br>');
+    }
+
+    function parseDate(s) {           // 'YYYY-MM-DD' -> lokal Date
+        var p = String(s).split('-');
+        return new Date(+p[0], +p[1] - 1, +p[2]);
+    }
+
+    function ymd(d) {
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function fmtDate(s, long) {
+        var d = parseDate(s);
+        return long
+            ? DAYS_LONG[d.getDay()] + ' ' + d.getDate() + '. ' + MONTHS_LONG[d.getMonth()] + ' ' + d.getFullYear()
+            : DAYS[d.getDay()] + ' ' + d.getDate() + '. ' + MONTHS[d.getMonth()];
+    }
+
+    function fmtTime(o) {
+        if (!o.start) return 'Hele dagen';
+        return o.start + (o.end ? '–' + o.end : '');
+    }
+
+    function fmtDateTime(s) {          // 'YYYY-MM-DD HH:MM:SS' eller 'YYYY-MM-DDTHH:MM'
+        var m = String(s).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+        if (!m) return esc(s);
+        return fmtDate(m[1]) + ' ' + parseDate(m[1]).getFullYear() + ' kl. ' + m[2];
+    }
+
+    function optionLabel(o, type) {
+        return type === 'date' ? fmtDate(o.date, true) + (o.start ? ', ' + fmtTime(o) : '') : o.label;
+    }
+
+    function api(action, payload, method) {
+        var req = method === 'GET'
+            ? { url: 'api.php', method: 'GET', data: $.extend({ action: action }, payload), cache: false, dataType: 'json' }
+            : {
+                url: 'api.php?action=' + encodeURIComponent(action), method: 'POST', dataType: 'json',
+                contentType: 'application/json; charset=utf-8', data: JSON.stringify(payload || {}),
+                headers: { 'X-CSRF-Token': csrf }
+            };
+        return $.ajax(req).then(function (r) {
+            return r;
+        }, function (xhr) {
+            var msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Kunne ikke kontakte serveren. Prøv igen.';
+            toast(msg, 'error');
+            if (xhr.status === 401) setTimeout(function () { location.reload(); }, 1500);
+            return $.Deferred().reject(msg, xhr.status).promise();
+        });
+    }
+
+    function toast(msg, kind) {
+        var $wrap = $('.toasts');
+        if (!$wrap.length) $wrap = $('<div class="toasts" aria-live="polite"></div>').appendTo('body');
+        var $t = $('<div class="toast"></div>').addClass(kind || 'info').text(msg).appendTo($wrap);
+        setTimeout(function () { $t.addClass('out'); setTimeout(function () { $t.remove(); }, 400); }, kind === 'error' ? 5000 : 2800);
+    }
+
+    var store = {
+        get: function (k, def) {
+            try { var v = JSON.parse(localStorage.getItem('aftalt.' + k)); return v == null ? def : v; } catch (e) { return def; }
+        },
+        set: function (k, v) { try { localStorage.setItem('aftalt.' + k, JSON.stringify(v)); } catch (e) { /* privat tilstand */ } },
+        remove: function (k) { try { localStorage.removeItem('aftalt.' + k); } catch (e) { /* ignore */ } }
+    };
+
+    /** Husk afstemninger brugeren har oprettet/deltaget i (vises på forsiden) */
+    function rememberPoll(entry) {
+        var list = store.get('polls', []).filter(function (p) { return p.id !== entry.id; });
+        var old = store.get('polls', []).filter(function (p) { return p.id === entry.id; })[0] || {};
+        list.unshift($.extend({}, old, entry, { seen: Date.now() }));
+        store.set('polls', list.slice(0, 50));
+    }
+
+    function forgetPoll(id) {
+        store.set('polls', store.get('polls', []).filter(function (p) { return p.id !== id; }));
+        store.remove('p.' + id);
+    }
+
+    function copy(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            return navigator.clipboard.writeText(text).then(function () { toast('Kopieret til udklipsholderen'); });
+        }
+        var $ta = $('<textarea class="offscreen"></textarea>').val(text).appendTo('body');
+        $ta[0].select();
+        try { document.execCommand('copy'); toast('Kopieret til udklipsholderen'); } catch (e) { toast('Kunne ikke kopiere', 'error'); }
+        $ta.remove();
+        return $.Deferred().resolve().promise();
+    }
+
+    function modal(title, html) {
+        $('.modal-backdrop').remove();
+        var $m = $('<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">' +
+            '<div class="modal-head"><h2></h2><button type="button" class="icon-btn modal-close" aria-label="Luk">×</button></div>' +
+            '<div class="modal-body"></div></div></div>');
+        $m.find('h2').text(title);
+        $m.find('.modal-body').html(html);
+        $m.appendTo('body');
+        $m.on('click', function (e) { if (e.target === this) close(); });
+        $m.on('click', '.modal-close', close);
+        $(document).on('keydown.modal', function (e) { if (e.key === 'Escape') close(); });
+        function close() { $m.remove(); $(document).off('keydown.modal'); }
+        $m.close = close;
+        setTimeout(function () { $m.find('input, textarea, select').first().trigger('focus'); }, 30);
+        return $m;
+    }
+
+    /* ---------- FIDO2 / WebAuthn ---------- */
+    function b64urlToBuf(s) {
+        s = s.replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        var bin = atob(s), buf = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+        return buf.buffer;
+    }
+    function bufToB64url(buf) {
+        var bytes = new Uint8Array(buf), bin = '';
+        for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function webauthnSupported() {
+        return !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+    }
+    function webauthnError(err) {
+        if (!err) return 'Ukendt fejl';
+        if (err.name === 'NotAllowedError') return 'Handlingen blev afbrudt eller fik timeout.';
+        if (err.name === 'InvalidStateError') return 'Denne nøgle er allerede registreret.';
+        if (err.name === 'SecurityError') return 'Sikkerhedsnøgler kræver HTTPS og den korrekte adresse.';
+        return err.message || String(err);
+    }
+    /** Registrér ny nøgle: publicKey fra serveren -> svar til serveren */
+    function webauthnCreate(pk) {
+        pk.challenge = b64urlToBuf(pk.challenge);
+        pk.user.id = b64urlToBuf(pk.user.id);
+        (pk.excludeCredentials || []).forEach(function (c) { c.id = b64urlToBuf(c.id); });
+        return navigator.credentials.create({ publicKey: pk }).then(function (cred) {
+            return {
+                clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+                attestationObject: bufToB64url(cred.response.attestationObject)
+            };
+        });
+    }
+    /** Log ind med nøgle */
+    function webauthnGet(pk) {
+        pk.challenge = b64urlToBuf(pk.challenge);
+        (pk.allowCredentials || []).forEach(function (c) { c.id = b64urlToBuf(c.id); });
+        return navigator.credentials.get({ publicKey: pk }).then(function (cred) {
+            return {
+                id: bufToB64url(cred.rawId),
+                clientDataJSON: bufToB64url(cred.response.clientDataJSON),
+                authenticatorData: bufToB64url(cred.response.authenticatorData),
+                signature: bufToB64url(cred.response.signature)
+            };
+        });
+    }
+
+    return {
+        webauthnSupported: webauthnSupported, webauthnCreate: webauthnCreate, webauthnGet: webauthnGet,
+        webauthnError: webauthnError,
+        esc: esc, richText: richText, parseDate: parseDate, ymd: ymd, fmtDate: fmtDate, fmtTime: fmtTime,
+        fmtDateTime: fmtDateTime, optionLabel: optionLabel, api: api, toast: toast, store: store,
+        rememberPoll: rememberPoll, forgetPoll: forgetPoll, copy: copy, modal: modal,
+        DAYS: DAYS, MONTHS: MONTHS, MONTHS_LONG: MONTHS_LONG
+    };
+})(jQuery);

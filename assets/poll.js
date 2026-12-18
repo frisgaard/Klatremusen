@@ -1,0 +1,372 @@
+/* Afstemningsside: stem, se resultater, kommentarer og administration */
+$(function () {
+    'use strict';
+    var A = window.Aftalt, esc = A.esc;
+    var $app = $('#poll-app');
+    var pollId = String($app.data('poll'));
+    var isNew = String($app.data('new')) === '1';
+    var data = null;
+    var editing = null;                                // {votes:{}} når brugeren udfylder/retter sit svar
+
+    var ICON = { 2: '✓', 1: '(✓)', 0: '✕' };
+    var TITLE = { 2: 'Ja', 1: 'Hvis nødvendigt', 0: 'Nej' };
+
+    function shareUrl() { return location.origin + location.pathname + '?id=' + encodeURIComponent(pollId); }
+    function exportUrl(params) { return 'export.php?id=' + encodeURIComponent(pollId) + params; }
+    function base(extra) { return $.extend({ poll_id: pollId }, extra); }
+
+    function load() {
+        return A.api('get_poll', { id: pollId }, 'GET')
+            .done(function (d) {
+                data = d;
+                if (editing && !d.poll.can_vote) editing = null;
+                if (!editing) startDefaultEditing();
+                document.title = d.poll.title + ' · Aftalt';
+                render();
+            })
+            .fail(function (msg, status) {
+                if (status === 404) $app.html('<section class="card empty-state"><h1>Afstemningen findes ikke</h1><p>Den er muligvis blevet slettet.</p><a class="btn btn-primary" href="./">Opret en ny</a></section>');
+            });
+    }
+
+    function findParticipant(id) {
+        return data.participants.filter(function (p) { return p.id === id; })[0] || null;
+    }
+
+    function startDefaultEditing() {
+        editing = (data.poll.can_vote && !data.own) ? { votes: {} } : null;
+    }
+
+    /* ------------------------------------------------------------ render */
+    function render() {
+        var p = data.poll;
+        var h = '';
+        if (data.can_manage) h += renderAdminBar();
+        h += '<section class="card poll-head">' +
+            '<div class="poll-meta">' + (p.author_name ? esc(p.author_name) + ' inviterer' : 'Afstemning') +
+            ' · ' + (p.type === 'date' ? 'Tidspunkt' : 'Valg') + '</div>' +
+            '<h1>' + esc(p.title) + '</h1>' +
+            (p.description ? '<div class="poll-desc">' + A.richText(p.description) + '</div>' : '') +
+            '<div class="poll-facts">' +
+            (p.location ? '<span>📍 ' + esc(p.location) + '</span>' : '') +
+            (p.deadline ? '<span class="' + (p.deadline_passed ? 'warn' : '') + '">⏰ Svarfrist ' + A.fmtDateTime(p.deadline) + (p.deadline_passed ? ' (overskredet)' : '') + '</span>' : '') +
+            (p.limit_per_option ? '<span>👥 Maks. ' + p.limit_per_option + ' pr. mulighed</span>' : '') +
+            '</div></section>';
+
+        h += renderStatus();
+        h += '<section class="card"><div class="table-head"><h2>Svar</h2>' + renderLegend() + '</div>' +
+            '<div class="grid-scroll">' + renderTable() + '</div>' + renderTableActions() + '</section>';
+        h += renderComments();
+        $app.html(h);
+    }
+
+    function renderAdminBar() {
+        var p = data.poll;
+        return '<section class="card admin-bar' + (isNew ? ' highlight' : '') + '">' +
+            (isNew ? '<h2>🎉 Afstemningen er oprettet!</h2><p>Del linket herunder med deltagerne. De skal være logget ind for at stemme. Du finder altid afstemningen under "Afstemninger".</p>' : '<h2>Arrangørpanel</h2>') +
+            '<div class="link-row"><label>Link til deltagere</label><div class="copy-field"><input type="text" readonly value="' + esc(shareUrl()) + '"><button type="button" class="btn btn-primary copy">Kopiér</button></div></div>' +
+            '<div class="admin-actions">' +
+            '<button type="button" class="btn btn-small" data-act="edit">✏️ Rediger</button>' +
+            '<button type="button" class="btn btn-small" data-act="options">🗓 Muligheder</button>' +
+            '<a class="btn btn-small" href="' + esc(exportUrl('&format=csv')) + '">⬇️ Eksportér CSV</a>' +
+            '<a class="btn btn-small" href="mailto:?subject=' + encodeURIComponent(p.title) + '&body=' + encodeURIComponent('Hej\n\nSvar venligst her: ' + shareUrl() + '\n') + '">✉️ Send på mail</a>' +
+            (p.closed
+                ? '<button type="button" class="btn btn-small" data-act="reopen">🔓 Genåbn</button>'
+                : '<button type="button" class="btn btn-small" data-act="close">🔒 Luk uden valg</button>') +
+            '<button type="button" class="btn btn-small btn-danger" data-act="delete">🗑 Slet</button>' +
+            '</div></section>';
+    }
+
+    function finalOption() {
+        var id = data.poll.final_option_id;
+        return data.options.filter(function (o) { return o.id === id; })[0] || null;
+    }
+
+    function renderStatus() {
+        var p = data.poll, f = finalOption();
+        if (p.closed) {
+            return '<section class="banner banner-final">' +
+                (f ? '<div><div class="small">Afstemningen er afsluttet – det blev:</div><strong class="final-label">' + esc(A.optionLabel(f, p.type)) + '</strong></div>' +
+                    (p.type === 'date' ? '<a class="btn btn-primary" href="' + esc(exportUrl('&format=ics&option=' + f.id)) + '">📅 Tilføj til kalender</a>' : '')
+                    : '<div><strong>Afstemningen er lukket.</strong> Der kan ikke længere afgives svar.</div>') +
+                '</section>';
+        }
+        if (p.deadline_passed) return '<section class="banner banner-warn">Svarfristen er overskredet – der kan ikke længere svares.</section>';
+        if (data.own && !editing) return '<section class="banner banner-ok">Tak, dit svar er registreret. Du kan altid rette det ved at klikke ✏️ ud for dit navn.</section>';
+        return '';
+    }
+
+    function renderLegend() {
+        return '<div class="legend"><span><i class="v v2">✓</i> Ja</span>' +
+            (data.poll.allow_maybe ? '<span><i class="v v1">(✓)</i> Hvis nødvendigt</span>' : '') +
+            '<span><i class="v v0">✕</i> Nej</span></div>';
+    }
+
+    function bestIds() {
+        if (data.results_hidden) return {};
+        var max = 0, ids = {};
+        data.options.forEach(function (o) { max = Math.max(max, o.yes * 2 + o.maybe); });
+        if (max > 0) data.options.forEach(function (o) { if (o.yes * 2 + o.maybe === max) ids[o.id] = true; });
+        return ids;
+    }
+
+    function optionHeader(o) {
+        var t = data.poll.type;
+        var inner = t === 'date'
+            ? (function () {
+                var d = A.parseDate(o.date);
+                return '<div class="oh-m">' + A.MONTHS[d.getMonth()] + '</div><div class="oh-d">' + d.getDate() + '</div>' +
+                    '<div class="oh-w">' + A.DAYS[d.getDay()] + '</div><div class="oh-t">' + esc(A.fmtTime(o)) + '</div>';
+            })()
+            : '<div class="oh-txt">' + esc(o.label) + '</div>';
+        return inner + (o.full ? '<div class="pill pill-full">Fuld</div>' : '');
+    }
+
+    function renderTable() {
+        var p = data.poll, best = bestIds(), fid = p.final_option_id;
+        var colCls = function (o) { return (o.id === fid ? ' is-final' : '') + (best[o.id] && !p.closed ? ' is-best' : ''); };
+        var count = data.results_hidden ? '' : data.participants.length + (data.participants.length === 1 ? ' deltager' : ' deltagere');
+
+        var h = '<table class="grid"><thead><tr><th class="name-col">' + esc(count) + '</th>';
+        data.options.forEach(function (o) { h += '<th class="opt' + colCls(o) + '">' + optionHeader(o) + '</th>'; });
+        h += '</tr></thead><tbody>';
+
+        data.participants.forEach(function (pt) {
+            h += (editing && data.own && data.own.id === pt.id) ? editRow(colCls) : viewRow(pt, colCls);
+        });
+        if (editing && !data.own) h += editRow(colCls);
+        if (data.results_hidden && !data.participants.length && !editing) {
+            h += '<tr><td class="name-col muted" colspan="' + (data.options.length + 1) + '">Ingen svar fra dig endnu.</td></tr>';
+        }
+        h += '</tbody>';
+
+        if (!data.results_hidden) {
+            h += '<tfoot><tr class="sum-row"><th class="name-col">I alt</th>';
+            data.options.forEach(function (o) {
+                h += '<td class="' + colCls(o) + '"><span class="sum-yes">' + (best[o.id] ? '★ ' : '') + o.yes + '</span>' +
+                    (p.allow_maybe && o.maybe ? '<span class="sum-maybe"> (+' + o.maybe + ')</span>' : '') + '</td>';
+            });
+            h += '</tr>';
+            if (data.can_manage && !p.closed) {
+                h += '<tr class="choose-row"><th class="name-col small muted">Vælg endeligt</th>';
+                data.options.forEach(function (o) {
+                    h += '<td class="' + colCls(o) + '"><button type="button" class="btn btn-tiny choose" data-opt="' + o.id + '">Vælg</button></td>';
+                });
+                h += '</tr>';
+            }
+            h += '</tfoot>';
+        } else {
+            h += '<caption class="caption-hidden">Arrangøren har valgt at skjule de andres svar.</caption>';
+        }
+        return h + '</table>';
+    }
+
+    function viewRow(pt, colCls) {
+        var p = data.poll, mine = data.own && data.own.id === pt.id;
+        var canEdit = p.can_vote && mine && !editing;
+        var canDelete = (mine && !p.closed) || data.can_manage;
+        var h = '<tr class="' + (mine ? 'own-row' : '') + '"><th class="name-col"><span class="pname">' + esc(pt.name) + '</span>' +
+            (mine ? ' <span class="badge">Dig</span>' : '') +
+            '<span class="row-tools">' +
+            (canEdit ? '<button type="button" class="icon-btn edit-row-btn" data-pid="' + pt.id + '" title="Rediger" aria-label="Rediger svar">✏️</button>' : '') +
+            (canDelete ? '<button type="button" class="icon-btn del-row-btn" data-pid="' + pt.id + '" title="Slet" aria-label="Slet svar">🗑</button>' : '') +
+            '</span></th>';
+        data.options.forEach(function (o) {
+            var v = pt.votes[o.id] || 0;
+            h += '<td class="cell v' + v + colCls(o) + '" title="' + esc(pt.name + ': ' + TITLE[v]) + '">' + ICON[v] + '</td>';
+        });
+        return h + '</tr>';
+    }
+
+    function editRow(colCls) {
+        var h = '<tr class="edit-row"><th class="name-col"><span class="pname">' + esc(data.me.name) + '</span> <span class="badge">Dig</span></th>';
+        var orig = data.own ? findParticipant(data.own.id) : null;
+        data.options.forEach(function (o) {
+            var v = editing.votes[o.id] || 0;
+            var wasYes = orig && orig.votes[o.id] === 2;
+            var locked = o.full && !wasYes && v !== 2;
+            h += '<td class="' + colCls(o).trim() + '"><button type="button" class="toggle v' + v + '" data-opt="' + o.id + '"' +
+                (locked ? ' disabled title="Ingen ledige pladser"' : ' title="' + TITLE[v] + ' – klik for at ændre"') +
+                ' aria-label="' + esc(A.optionLabel(o, data.poll.type)) + ': ' + TITLE[v] + '">' + (locked ? '—' : ICON[v]) + '</button></td>';
+        });
+        return h + '</tr>';
+    }
+
+    function renderTableActions() {
+        if (!editing) return '';
+        var hint = data.poll.allow_maybe ? 'Klik på felterne: ✓ ja → (✓) hvis nødvendigt → ✕ nej.' : 'Klik på felterne for at skifte mellem ja og nej.';
+        return '<div class="table-actions"><span class="muted small">' + hint + '</span><div>' +
+            (data.own ? '<button type="button" class="btn cancel-edit">Annullér</button> ' : '') +
+            '<button type="button" class="btn btn-primary save-vote">' + (data.own ? 'Gem ændringer' : 'Gem mit svar') + '</button></div></div>';
+    }
+
+    function renderComments() {
+        var h = '<section class="card comments"><h2>Kommentarer <span class="muted">(' + data.comments.length + ')</span></h2>';
+        if (data.comments.length) {
+            h += '<ul class="comment-list">' + data.comments.map(function (c) {
+                return '<li><div class="comment-head"><strong>' + esc(c.name) + '</strong> <span class="muted small">' + A.fmtDateTime(c.created_at) + '</span>' +
+                    (c.can_delete ? ' <button type="button" class="icon-btn del-comment" data-id="' + c.id + '" aria-label="Slet kommentar">🗑</button>' : '') +
+                    '</div><div class="comment-body">' + A.richText(c.body) + '</div></li>';
+            }).join('') + '</ul>';
+        } else {
+            h += '<p class="muted">Ingen kommentarer endnu.</p>';
+        }
+        h += '<form class="comment-form">' +
+            '<textarea name="body" rows="2" maxlength="2000" placeholder="Skriv en kommentar…" required></textarea>' +
+            '<button type="submit" class="btn">Send</button></form></section>';
+        return h;
+    }
+
+    /* ------------------------------------------------------------ voting */
+    $app.on('click', '.toggle', function () {
+        var id = $(this).data('opt'), v = editing.votes[id] || 0;
+        var next = v === 0 ? 2 : (v === 2 ? (data.poll.allow_maybe ? 1 : 0) : 0);
+        editing.votes[id] = next;
+        $(this).removeClass('v0 v1 v2').addClass('v' + next).text(ICON[next])
+            .attr('title', TITLE[next] + ' – klik for at ændre');
+    });
+
+    $app.on('click', '.edit-row-btn', function () {
+        var pt = findParticipant($(this).data('pid'));
+        editing = { votes: $.extend({}, pt.votes) };
+        render();
+    });
+
+    $app.on('click', '.cancel-edit', function () { editing = null; startDefaultEditing(); render(); });
+    $app.on('click', '.save-vote', save);
+
+    function save() {
+        $app.find('.save-vote').prop('disabled', true);
+        A.api('save_vote', base({ votes: editing.votes })).done(function () {
+            editing = null;
+            A.toast('Dit svar er gemt', 'success');
+            load();
+        }).always(function () { $app.find('.save-vote').prop('disabled', false); });
+    }
+
+    $app.on('click', '.del-row-btn', function () {
+        var pt = findParticipant($(this).data('pid'));
+        if (!confirm('Slet svaret fra "' + pt.name + '"?')) return;
+        A.api('delete_participant', base({ participant_id: pt.id })).done(function () {
+            editing = null;
+            load();
+        });
+    });
+
+    /* ------------------------------------------------------------ comments */
+    $app.on('submit', '.comment-form', function (e) {
+        e.preventDefault();
+        var f = this;
+        if (!$.trim(f.body.value)) { A.toast('Skriv en kommentar', 'error'); return; }
+        A.api('add_comment', base({ body: f.body.value })).done(function () {
+            load();
+        });
+    });
+    $app.on('click', '.del-comment', function () {
+        if (confirm('Slet kommentaren?')) A.api('delete_comment', base({ comment_id: $(this).data('id') })).done(load);
+    });
+
+    /* ------------------------------------------------------------ admin */
+    $app.on('click', '.copy', function () { A.copy(shareUrl()); });
+    $app.on('focus', '.copy-field input', function () { this.select(); });
+
+    $app.on('click', '.choose', function () {
+        var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
+        if (confirm('Vælg "' + A.optionLabel(o, data.poll.type) + '" og luk afstemningen?')) {
+            A.api('close_poll', base({ option_id: o.id })).done(function () { A.toast('Afstemningen er afsluttet', 'success'); editing = null; load(); });
+        }
+    });
+
+    $app.on('click', '[data-act]', function () {
+        var act = $(this).data('act');
+        if (act === 'close' && confirm('Luk afstemningen uden at vælge en mulighed?')) {
+            A.api('close_poll', base({})).done(function () { editing = null; load(); });
+        } else if (act === 'reopen') {
+            A.api('reopen_poll', base({})).done(function () { editing = null; load(); });
+        } else if (act === 'delete') {
+            if (confirm('Slet afstemningen permanent, inkl. alle svar og kommentarer?')) {
+                A.api('delete_poll', base({})).done(function () { location.href = 'index.php'; });
+            }
+        } else if (act === 'edit') {
+            openEditModal();
+        } else if (act === 'options') {
+            openOptionsModal();
+        }
+    });
+
+    function openEditModal() {
+        var p = data.poll;
+        var $m = A.modal('Rediger afstemning',
+            '<form class="edit-form">' +
+            '<label class="field"><span>Titel *</span><input type="text" name="title" maxlength="200" required></label>' +
+            '<label class="field"><span>Beskrivelse</span><textarea name="description" rows="4" maxlength="5000"></textarea></label>' +
+            '<div class="field-row"><label class="field"><span>Sted</span><input type="text" name="location" maxlength="300"></label>' +
+            '<label class="field"><span>Arrangør</span><input type="text" name="author_name" maxlength="80"></label></div>' +
+            '<label class="check"><input type="checkbox" name="allow_maybe"> Tillad "Hvis nødvendigt"</label>' +
+            '<label class="check"><input type="checkbox" name="hide_results"> Skjul svar for deltagerne</label>' +
+            '<label class="check"><input type="checkbox" name="use_limit"> Maks. antal "ja" pr. mulighed <input type="number" name="limit_per_option" min="1" class="input-small"></label>' +
+            '<label class="check"><input type="checkbox" name="use_deadline"> Svarfrist <input type="datetime-local" name="deadline" class="input-medium"></label>' +
+            '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button> <button type="submit" class="btn btn-primary">Gem</button></div></form>');
+        var f = $m.find('form')[0];
+        f.title.value = p.title; f.description.value = p.description; f.location.value = p.location; f.author_name.value = p.author_name;
+        f.allow_maybe.checked = p.allow_maybe; f.hide_results.checked = p.hide_results;
+        f.use_limit.checked = !!p.limit_per_option; f.limit_per_option.value = p.limit_per_option || 1;
+        f.use_deadline.checked = !!p.deadline; f.deadline.value = p.deadline || '';
+        var sync = function () { f.limit_per_option.disabled = !f.use_limit.checked; f.deadline.disabled = !f.use_deadline.checked; };
+        $(f).on('change', '[name=use_limit],[name=use_deadline]', sync); sync();
+        $(f).on('submit', function (e) {
+            e.preventDefault();
+            if (p.allow_maybe && !f.allow_maybe.checked && !confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?')) return;
+            A.api('update_poll', base({
+                title: f.title.value, description: f.description.value, location: f.location.value, author_name: f.author_name.value,
+                allow_maybe: f.allow_maybe.checked, hide_results: f.hide_results.checked,
+                limit_per_option: f.use_limit.checked ? f.limit_per_option.value : '',
+                deadline: f.use_deadline.checked ? f.deadline.value : ''
+            })).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
+        });
+    }
+
+    function openOptionsModal() {
+        var isDate = data.poll.type === 'date';
+        var $m = A.modal('Muligheder', '<ul class="option-admin-list"></ul>' +
+            '<form class="add-option-form"><h3>Tilføj mulighed</h3>' +
+            (isDate
+                ? '<div class="field-row add-date-row"><label class="field"><span>Dato</span><input type="date" name="date" required></label>' +
+                  '<label class="field"><span>Fra (valgfri)</span><input type="time" name="start"></label>' +
+                  '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label></div>'
+                : '<label class="field"><span>Tekst</span><input type="text" name="label" maxlength="200" required></label>') +
+            '<div class="form-actions"><button type="submit" class="btn btn-primary">Tilføj</button></div></form>');
+
+        function list() {
+            $m.find('.option-admin-list').html(data.options.map(function (o) {
+                return '<li><span>' + esc(A.optionLabel(o, data.poll.type)) + '</span>' +
+                    (data.results_hidden ? '' : ' <span class="muted small">' + o.yes + ' ja</span>') +
+                    ' <button type="button" class="icon-btn del-option" data-id="' + o.id + '" aria-label="Slet">🗑</button></li>';
+            }).join(''));
+        }
+        list();
+        $m.on('click', '.del-option', function () {
+            if (!confirm('Slet muligheden? Svar på den forsvinder også.')) return;
+            A.api('delete_option', base({ option_id: $(this).data('id') })).done(function () { load().done(list); });
+        });
+        $m.on('submit', '.add-option-form', function (e) {
+            e.preventDefault();
+            var f = this;
+            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value } : { label: f.label.value };
+            if (isDate ? !opt.date : !$.trim(opt.label)) { A.toast('Udfyld feltet', 'error'); return; }
+            A.api('add_options', base({ options: [opt] })).done(function () {
+                if (!isDate) f.label.value = '';
+                A.toast('Tilføjet', 'success');
+                load().done(list);
+            });
+        });
+    }
+
+    /* Hent nye svar når fanen får fokus igen (hvis man ikke er midt i at redigere) */
+    $(window).on('focus', function () {
+        var busy = editing && (data.own || Object.keys(editing.votes).length);
+        if (data && !busy && !$('.modal-backdrop').length) load();
+    });
+
+    load();
+});

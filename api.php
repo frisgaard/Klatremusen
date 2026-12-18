@@ -1,0 +1,884 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/lib/bootstrap.php';
+require __DIR__ . '/lib/webauthn.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+/*
+ * Handling => krævet login-tilstand:
+ *   ok      – fuldt logget ind (inkl. 2FA for administratorer/koordinatorer)
+ *   verify  – adgangskode OK, mangler andet trin
+ *   enroll  – fuldt logget ind ELLER mangler at registrere første sikkerhedsnøgle
+ */
+const ACTIONS = [
+    'get_poll' => 'ok', 'create_poll' => 'ok', 'update_poll' => 'ok', 'add_options' => 'ok',
+    'delete_option' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
+    // konto
+    'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
+    'key_register_options' => 'enroll', 'key_register' => 'enroll', 'key_delete' => 'ok',
+    'codes_regenerate' => 'ok',
+    // andet login-trin
+    'mfa_options' => 'verify', 'mfa_verify_key' => 'verify', 'mfa_verify_code' => 'verify',
+    // brugeradministration (kun administratorer)
+    'users_list' => 'admin', 'invite_user' => 'admin', 'invite_renew' => 'admin', 'invite_revoke' => 'admin',
+    'user_update' => 'admin', 'user_delete' => 'admin', 'user_reset_password' => 'admin', 'user_reset_mfa' => 'admin',
+];
+
+try {
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $action = (string)($_GET['action'] ?? '');
+    if (!isset(ACTIONS[$action])) {
+        throw new ApiError('Ukendt handling', 400);
+    }
+    if ($action === 'get_poll') {
+        $in = $_GET;
+    } else {
+        if ($method !== 'POST') {
+            throw new ApiError('Metoden er ikke tilladt', 405);
+        }
+        $token = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if (!hash_equals(csrf_token(), $token)) {
+            throw new ApiError('Din session er udløbet. Genindlæs siden og prøv igen.', 419);
+        }
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($in)) {
+            throw new ApiError('Ugyldige data', 400);
+        }
+    }
+
+    $user = session_user();
+    $state = auth_state($user);
+    $need = ACTIONS[$action];
+    $allowed = match ($need) {
+        'ok'     => $state === 'ok',
+        'admin'  => $state === 'ok' && is_site_admin($user),
+        'verify' => $state === 'verify',
+        'enroll' => $state === 'ok' || $state === 'enroll',
+    };
+    if (!$allowed) {
+        if ($state === 'none') {
+            throw new ApiError('Du er ikke logget ind. Genindlæs siden og log ind.', 401);
+        }
+        if ($state === 'verify') {
+            throw new ApiError('Bekræft først dit login med sikkerhedsnøgle eller backup-kode.', 401);
+        }
+        if ($state === 'enroll') {
+            throw new ApiError('Registrér først en sikkerhedsnøgle under "Min konto".', 403);
+        }
+        throw new ApiError('Du har ikke adgang til denne handling.', 403);
+    }
+
+    $result = ('action_' . $action)($in, $user);
+    echo json_encode(['ok' => true] + $result, JSON_UNESCAPED_UNICODE);
+} catch (ApiError $e) {
+    http_response_code($e->getCode());
+    echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+} catch (Throwable $e) {
+    error_log('[aftalt] ' . $e);
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'Der opstod en serverfejl. Prøv igen.'], JSON_UNESCAPED_UNICODE);
+}
+
+/* ---------------------------------------------------------------- helpers */
+
+function in_str(array $in, string $key, int $max, string $label, bool $required = false): string
+{
+    $v = $in[$key] ?? '';
+    $v = is_scalar($v) ? trim((string)$v) : '';
+    $v = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $v) ?? '';
+    if ($required && $v === '') {
+        throw new ApiError("$label skal udfyldes", 422);
+    }
+    if (mb_strlen($v) > $max) {
+        throw new ApiError("$label er for lang (maks. $max tegn)", 422);
+    }
+    return $v;
+}
+
+function in_bool(array $in, string $key): int
+{
+    return !empty($in[$key]) && $in[$key] !== 'false' ? 1 : 0;
+}
+
+function load_poll(array $in, string $key = 'poll_id'): array
+{
+    $poll = find_poll((string)($in[$key] ?? ''));
+    if (!$poll) {
+        throw new ApiError('Afstemningen findes ikke (længere).', 404);
+    }
+    return $poll;
+}
+
+function require_manage(array $poll, array $user): void
+{
+    if (!can_manage_poll($poll, $user)) {
+        throw new ApiError('Kun arrangøren eller en administrator kan gøre dette.', 403);
+    }
+}
+
+function find_user(int $id): array
+{
+    $st = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $st->execute([$id]);
+    $u = $st->fetch();
+    if (!$u) {
+        throw new ApiError('Brugeren findes ikke.', 404);
+    }
+    return $u;
+}
+
+function valid_date(string $d): bool
+{
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m)) {
+        return false;
+    }
+    return checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+}
+
+function valid_time(string $t): bool
+{
+    return (bool)preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t);
+}
+
+function parse_settings(array $in): array
+{
+    $limit = null;
+    if (isset($in['limit_per_option']) && $in['limit_per_option'] !== '' && $in['limit_per_option'] !== null) {
+        $limit = filter_var($in['limit_per_option'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 10000]]);
+        if ($limit === false) {
+            throw new ApiError('Maks. antal pr. mulighed skal være et tal på mindst 1', 422);
+        }
+    }
+    $deadline = in_str($in, 'deadline', 16, 'Svarfrist');
+    if ($deadline !== '') {
+        $d = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $deadline);
+        if ($d === false || $d->format('Y-m-d\TH:i') !== $deadline) {
+            throw new ApiError('Svarfristen er ugyldig', 422);
+        }
+    }
+    return [
+        'allow_maybe'      => in_bool($in, 'allow_maybe'),
+        'hide_results'     => in_bool($in, 'hide_results'),
+        'limit_per_option' => $limit,
+        'deadline'         => $deadline === '' ? null : $deadline,
+    ];
+}
+
+/** Validerer og normaliserer en liste af muligheder. */
+function normalize_options(string $type, $raw, array $existing = []): array
+{
+    if (!is_array($raw)) {
+        throw new ApiError('Ugyldige muligheder', 422);
+    }
+    $seen = [];
+    foreach ($existing as $o) {
+        $seen[$type === 'date'
+            ? $o['date'] . '|' . $o['start_time'] . '|' . $o['end_time']
+            : mb_strtolower($o['label'])] = true;
+    }
+    $out = [];
+    foreach ($raw as $o) {
+        if (!is_array($o)) {
+            continue;
+        }
+        if ($type === 'date') {
+            $d = trim((string)($o['date'] ?? ''));
+            $s = trim((string)($o['start'] ?? ''));
+            $e = trim((string)($o['end'] ?? ''));
+            if (!valid_date($d)) {
+                throw new ApiError('Ugyldig dato: ' . mb_substr($d, 0, 20), 422);
+            }
+            if (($s !== '' && !valid_time($s)) || ($e !== '' && !valid_time($e))) {
+                throw new ApiError('Ugyldigt tidspunkt (brug TT:MM)', 422);
+            }
+            if ($e !== '' && $s === '') {
+                throw new ApiError('Et sluttidspunkt kræver et starttidspunkt', 422);
+            }
+            if ($s !== '' && $e !== '' && $e <= $s) {
+                throw new ApiError("Sluttidspunktet skal være efter starttidspunktet ($s–$e)", 422);
+            }
+            $k = $d . '|' . ($s ?: '') . '|' . ($e ?: '');
+            if (isset($seen[$k])) {
+                continue;
+            }
+            $seen[$k] = true;
+            $out[] = ['label' => '', 'date' => $d, 'start' => $s ?: null, 'end' => $e ?: null];
+        } else {
+            $l = trim(preg_replace('/\s+/u', ' ', (string)($o['label'] ?? '')) ?? '');
+            if ($l === '') {
+                continue;
+            }
+            if (mb_strlen($l) > 200) {
+                throw new ApiError('En mulighed er for lang (maks. 200 tegn)', 422);
+            }
+            $k = mb_strtolower($l);
+            if (isset($seen[$k])) {
+                continue;
+            }
+            $seen[$k] = true;
+            $out[] = ['label' => $l, 'date' => null, 'start' => null, 'end' => null];
+        }
+    }
+    if (count($existing) + count($out) > 150) {
+        throw new ApiError('Der kan højst være 150 muligheder', 422);
+    }
+    return $out;
+}
+
+function insert_options(string $pollId, array $opts, int $startPos = 0): void
+{
+    $st = db()->prepare('INSERT INTO options (poll_id, position, label, date, start_time, end_time) VALUES (?,?,?,?,?,?)');
+    foreach ($opts as $i => $o) {
+        $st->execute([$pollId, $startPos + $i, $o['label'], $o['date'], $o['start'], $o['end']]);
+    }
+}
+
+function touch_poll(string $id): void
+{
+    db()->prepare('UPDATE polls SET updated_at = ? WHERE id = ?')->execute([now(), $id]);
+}
+
+function own_participant(array $poll, array $user): ?array
+{
+    $st = db()->prepare('SELECT * FROM participants WHERE poll_id = ? AND user_id = ?');
+    $st->execute([$poll['id'], $user['id']]);
+    return $st->fetch() ?: null;
+}
+
+function str_email(array $in): string
+{
+    $email = mb_strtolower(in_str($in, 'email', 254, 'E-mail', true));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new ApiError('E-mailadressen er ugyldig', 422);
+    }
+    return $email;
+}
+
+function in_role(array $in): string
+{
+    $role = (string)($in['role'] ?? '');
+    if (!isset(ROLES[$role])) {
+        throw new ApiError('Ugyldig rolle', 422);
+    }
+    return $role;
+}
+
+/* ================================================================ afstemninger */
+
+function action_get_poll(array $in, array $user): array
+{
+    $poll = load_poll($in, 'id');
+    $manage = can_manage_poll($poll, $user);
+    $own = own_participant($poll, $user);
+    $hidden = (bool)$poll['hide_results'] && !$manage;
+    $db = db();
+
+    $options = fetch_options($poll);
+
+    $st = $db->prepare('SELECT p.id, COALESCE(u.name, p.name) AS name, p.user_id, p.updated_at
+                        FROM participants p LEFT JOIN users u ON u.id = p.user_id
+                        WHERE p.poll_id = ? ORDER BY p.created_at, p.id');
+    $st->execute([$poll['id']]);
+    $participants = [];
+    foreach ($st->fetchAll() as $p) {
+        $participants[(int)$p['id']] = [
+            'id' => (int)$p['id'], 'name' => $p['name'], 'user_id' => $p['user_id'] !== null ? (int)$p['user_id'] : null,
+            'updated_at' => $p['updated_at'], 'votes' => new stdClass(),
+        ];
+    }
+
+    $st = $db->prepare('SELECT v.participant_id, v.option_id, v.value FROM votes v
+                        JOIN participants p ON p.id = v.participant_id WHERE p.poll_id = ?');
+    $st->execute([$poll['id']]);
+    $yes = $maybe = [];
+    foreach ($st->fetchAll() as $v) {
+        $oid = (int)$v['option_id'];
+        $val = (int)$v['value'];
+        $participants[(int)$v['participant_id']]['votes']->{$oid} = $val;
+        if ($val === 2) {
+            $yes[$oid] = ($yes[$oid] ?? 0) + 1;
+        } elseif ($val === 1) {
+            $maybe[$oid] = ($maybe[$oid] ?? 0) + 1;
+        }
+    }
+
+    $limit = $poll['limit_per_option'] !== null ? (int)$poll['limit_per_option'] : null;
+    $optOut = [];
+    foreach ($options as $o) {
+        $oid = (int)$o['id'];
+        $optOut[] = [
+            'id'    => $oid,
+            'label' => $o['label'],
+            'date'  => $o['date'],
+            'start' => $o['start_time'],
+            'end'   => $o['end_time'],
+            'yes'   => $hidden ? null : ($yes[$oid] ?? 0),
+            'maybe' => $hidden ? null : ($maybe[$oid] ?? 0),
+            'full'  => $limit !== null && ($yes[$oid] ?? 0) >= $limit,
+        ];
+    }
+
+    $participants = array_values($participants);
+    if ($hidden) {
+        $participants = array_values(array_filter($participants, fn($p) => $own && $p['id'] === (int)$own['id']));
+    }
+
+    $st = $db->prepare('SELECT c.id, COALESCE(u.name, c.name) AS name, c.body, c.created_at, c.user_id
+                        FROM comments c LEFT JOIN users u ON u.id = c.user_id
+                        WHERE c.poll_id = ? ORDER BY c.created_at, c.id');
+    $st->execute([$poll['id']]);
+    $comments = array_map(fn($c) => [
+        'id' => (int)$c['id'], 'name' => $c['name'], 'body' => $c['body'], 'created_at' => $c['created_at'],
+        'can_delete' => $manage || (int)$c['user_id'] === (int)$user['id'],
+    ], $st->fetchAll());
+
+    $owner = '';
+    if ($poll['owner_id'] !== null) {
+        $st = $db->prepare('SELECT name FROM users WHERE id = ?');
+        $st->execute([$poll['owner_id']]);
+        $owner = (string)$st->fetchColumn();
+    }
+
+    $passed = deadline_passed($poll);
+    return [
+        'poll' => [
+            'id'               => $poll['id'],
+            'title'            => $poll['title'],
+            'description'      => $poll['description'],
+            'location'         => $poll['location'],
+            'author_name'      => $poll['author_name'] !== '' ? $poll['author_name'] : $owner,
+            'type'             => $poll['type'],
+            'allow_maybe'      => (bool)$poll['allow_maybe'],
+            'hide_results'     => (bool)$poll['hide_results'],
+            'limit_per_option' => $limit,
+            'deadline'         => $poll['deadline'],
+            'deadline_passed'  => $passed,
+            'closed'           => (bool)$poll['closed'],
+            'final_option_id'  => $poll['final_option_id'] !== null ? (int)$poll['final_option_id'] : null,
+            'created_at'       => $poll['created_at'],
+            'can_vote'         => !$poll['closed'] && !$passed,
+        ],
+        'me'             => ['id' => (int)$user['id'], 'name' => $user['name']],
+        'can_manage'     => $manage,
+        'results_hidden' => $hidden,
+        'own'            => $own ? ['id' => (int)$own['id']] : null,
+        'options'        => $optOut,
+        'participants'   => $participants,
+        'comments'       => $comments,
+    ];
+}
+
+function action_create_poll(array $in, array $user): array
+{
+    if (!can_create_polls($user)) {
+        throw new ApiError('Kun administratorer og koordinatorer kan oprette afstemninger.', 403);
+    }
+    $title = in_str($in, 'title', 200, 'Titel', true);
+    $description = in_str($in, 'description', 5000, 'Beskrivelse');
+    $location = in_str($in, 'location', 300, 'Sted');
+    $author = in_str($in, 'author_name', 80, 'Arrangør');
+    $type = ($in['type'] ?? '') === 'text' ? 'text' : 'date';
+    $settings = parse_settings($in);
+    $options = normalize_options($type, $in['options'] ?? null);
+    if (!$options) {
+        throw new ApiError('Tilføj mindst én mulighed', 422);
+    }
+
+    $db = db();
+    $db->beginTransaction();
+    try {
+        do {
+            $id = random_id(10);
+        } while (find_poll($id));
+        $ts = now();
+        $db->prepare('INSERT INTO polls (id, admin_key, title, description, location, author_name, type,
+                      allow_maybe, hide_results, limit_per_option, deadline, created_at, updated_at, owner_id)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+           ->execute([$id, bin2hex(random_bytes(16)), $title, $description, $location, $author ?: $user['name'], $type,
+                      $settings['allow_maybe'], $settings['hide_results'], $settings['limit_per_option'],
+                      $settings['deadline'], $ts, $ts, $user['id']]);
+        insert_options($id, $options);
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    return ['id' => $id];
+}
+
+function action_update_poll(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    $title = in_str($in, 'title', 200, 'Titel', true);
+    $description = in_str($in, 'description', 5000, 'Beskrivelse');
+    $location = in_str($in, 'location', 300, 'Sted');
+    $author = in_str($in, 'author_name', 80, 'Arrangør');
+    $s = parse_settings($in);
+
+    // Hvis "måske" slås fra, konverteres eksisterende "måske" til "nej"
+    if (!$s['allow_maybe'] && $poll['allow_maybe']) {
+        db()->prepare('UPDATE votes SET value = 0 WHERE value = 1 AND option_id IN (SELECT id FROM options WHERE poll_id = ?)')
+            ->execute([$poll['id']]);
+    }
+    db()->prepare('UPDATE polls SET title=?, description=?, location=?, author_name=?, allow_maybe=?, hide_results=?,
+                   limit_per_option=?, deadline=?, updated_at=? WHERE id=?')
+        ->execute([$title, $description, $location, $author, $s['allow_maybe'], $s['hide_results'],
+                   $s['limit_per_option'], $s['deadline'], now(), $poll['id']]);
+    return [];
+}
+
+function action_add_options(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    $existing = fetch_options($poll);
+    $opts = normalize_options($poll['type'], $in['options'] ?? null, $existing);
+    if (!$opts) {
+        throw new ApiError('Muligheden findes allerede eller er tom', 422);
+    }
+    $max = 0;
+    foreach ($existing as $o) {
+        $max = max($max, (int)$o['position']);
+    }
+    insert_options($poll['id'], $opts, $max + 1);
+    touch_poll($poll['id']);
+    return ['added' => count($opts)];
+}
+
+function action_delete_option(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    $oid = (int)($in['option_id'] ?? 0);
+    $st = db()->prepare('SELECT COUNT(*) FROM options WHERE poll_id = ?');
+    $st->execute([$poll['id']]);
+    if ((int)$st->fetchColumn() <= 1) {
+        throw new ApiError('Der skal være mindst én mulighed tilbage', 422);
+    }
+    $st = db()->prepare('DELETE FROM options WHERE id = ? AND poll_id = ?');
+    $st->execute([$oid, $poll['id']]);
+    if ($st->rowCount() === 0) {
+        throw new ApiError('Muligheden findes ikke', 404);
+    }
+    if ((int)$poll['final_option_id'] === $oid) {
+        db()->prepare('UPDATE polls SET final_option_id = NULL WHERE id = ?')->execute([$poll['id']]);
+    }
+    touch_poll($poll['id']);
+    return [];
+}
+
+function action_save_vote(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    if ($poll['closed']) {
+        throw new ApiError('Afstemningen er lukket.', 409);
+    }
+    if (deadline_passed($poll)) {
+        throw new ApiError('Svarfristen er overskredet.', 409);
+    }
+    $existing = own_participant($poll, $user);
+    $pid = $existing ? (int)$existing['id'] : 0;
+
+    $options = fetch_options($poll);
+    $raw = is_array($in['votes'] ?? null) ? $in['votes'] : [];
+    $votes = [];
+    foreach ($options as $o) {
+        $oid = (int)$o['id'];
+        $v = (int)($raw[(string)$oid] ?? 0);
+        if (!in_array($v, [0, 1, 2], true) || ($v === 1 && !$poll['allow_maybe'])) {
+            $v = 0;
+        }
+        $votes[$oid] = $v;
+    }
+
+    $db = db();
+    $db->beginTransaction();
+    try {
+        if ($poll['limit_per_option'] !== null) {
+            $limit = (int)$poll['limit_per_option'];
+            $st = $db->prepare('SELECT COUNT(*) FROM votes WHERE option_id = ? AND value = 2 AND participant_id != ?');
+            foreach ($options as $o) {
+                if ($votes[(int)$o['id']] !== 2) {
+                    continue;
+                }
+                $st->execute([(int)$o['id'], $pid]);
+                if ((int)$st->fetchColumn() >= $limit) {
+                    throw new ApiError('Der er ikke flere pladser på: ' . option_label($o, $poll['type']), 409);
+                }
+            }
+        }
+        $ts = now();
+        if ($existing) {
+            $db->prepare('UPDATE participants SET name = ?, updated_at = ? WHERE id = ?')->execute([$user['name'], $ts, $pid]);
+            $db->prepare('DELETE FROM votes WHERE participant_id = ?')->execute([$pid]);
+        } else {
+            $db->prepare('INSERT INTO participants (poll_id, name, edit_token, created_at, updated_at, user_id) VALUES (?,?,?,?,?,?)')
+               ->execute([$poll['id'], $user['name'], '', $ts, $ts, $user['id']]);
+            $pid = (int)$db->lastInsertId();
+        }
+        $ins = $db->prepare('INSERT INTO votes (participant_id, option_id, value) VALUES (?,?,?)');
+        foreach ($votes as $oid => $v) {
+            $ins->execute([$pid, $oid, $v]);
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    touch_poll($poll['id']);
+    return ['participant_id' => $pid];
+}
+
+function action_delete_participant(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    $pid = (int)($in['participant_id'] ?? 0);
+    if (!can_manage_poll($poll, $user)) {
+        $own = own_participant($poll, $user);
+        if (!$own || (int)$own['id'] !== $pid) {
+            throw new ApiError('Du kan kun slette dit eget svar.', 403);
+        }
+        if ($poll['closed']) {
+            throw new ApiError('Afstemningen er lukket.', 409);
+        }
+    }
+    db()->prepare('DELETE FROM participants WHERE id = ? AND poll_id = ?')->execute([$pid, $poll['id']]);
+    touch_poll($poll['id']);
+    return [];
+}
+
+function action_add_comment(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    $body = in_str($in, 'body', 2000, 'Kommentar', true);
+    $last = $_SESSION['last_comment'] ?? 0;
+    if (time() - $last < 5) {
+        throw new ApiError('Vent et øjeblik før du skriver igen.', 429);
+    }
+    $_SESSION['last_comment'] = time();
+    db()->prepare('INSERT INTO comments (poll_id, name, body, created_at, user_id) VALUES (?,?,?,?,?)')
+        ->execute([$poll['id'], $user['name'], $body, now(), $user['id']]);
+    return [];
+}
+
+function action_delete_comment(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    $id = (int)($in['comment_id'] ?? 0);
+    if (can_manage_poll($poll, $user)) {
+        db()->prepare('DELETE FROM comments WHERE id = ? AND poll_id = ?')->execute([$id, $poll['id']]);
+    } else {
+        $st = db()->prepare('DELETE FROM comments WHERE id = ? AND poll_id = ? AND user_id = ?');
+        $st->execute([$id, $poll['id'], $user['id']]);
+        if ($st->rowCount() === 0) {
+            throw new ApiError('Du kan kun slette dine egne kommentarer.', 403);
+        }
+    }
+    return [];
+}
+
+function action_close_poll(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    $final = null;
+    if (!empty($in['option_id'])) {
+        $st = db()->prepare('SELECT id FROM options WHERE id = ? AND poll_id = ?');
+        $st->execute([(int)$in['option_id'], $poll['id']]);
+        $final = $st->fetchColumn();
+        if ($final === false) {
+            throw new ApiError('Muligheden findes ikke', 404);
+        }
+        $final = (int)$final;
+    }
+    db()->prepare('UPDATE polls SET closed = 1, final_option_id = ?, updated_at = ? WHERE id = ?')
+        ->execute([$final, now(), $poll['id']]);
+    return [];
+}
+
+function action_reopen_poll(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    db()->prepare('UPDATE polls SET closed = 0, final_option_id = NULL, updated_at = ? WHERE id = ?')
+        ->execute([now(), $poll['id']]);
+    return [];
+}
+
+function action_delete_poll(array $in, array $user): array
+{
+    $poll = load_poll($in);
+    require_manage($poll, $user);
+    db()->prepare('DELETE FROM polls WHERE id = ?')->execute([$poll['id']]);
+    return [];
+}
+
+/* ====================================================================== konto */
+
+function action_account_get(array $in, array $user): array
+{
+    $keys = array_map(fn($k) => [
+        'id' => (int)$k['id'], 'name' => $k['name'], 'created_at' => $k['created_at'], 'last_used_at' => $k['last_used_at'],
+    ], wa_user_credentials((int)$user['id']));
+    return [
+        'user' => [
+            'id' => (int)$user['id'], 'name' => $user['name'], 'email' => $user['email'],
+            'role' => $user['role'], 'role_label' => role_label($user['role']),
+        ],
+        'mfa_required' => role_requires_mfa($user['role']),
+        'state'        => auth_state($user),
+        'keys'         => $keys,
+        'codes_left'   => backup_codes_left((int)$user['id']),
+    ];
+}
+
+function action_account_update(array $in, array $user): array
+{
+    $name = in_str($in, 'name', 80, 'Navn', true);
+    db()->prepare('UPDATE users SET name = ? WHERE id = ?')->execute([$name, $user['id']]);
+    return [];
+}
+
+function action_account_password(array $in, array $user): array
+{
+    $key = 'pw-change:' . $user['id'];
+    if (too_many_failures($key, 5)) {
+        throw new ApiError('For mange forkerte forsøg. Vent 15 minutter.', 429);
+    }
+    if (!password_verify((string)($in['current'] ?? ''), $user['password_hash'])) {
+        record_failure($key);
+        throw new ApiError('Den nuværende adgangskode er forkert.', 422);
+    }
+    $err = validate_password((string)($in['password'] ?? ''), (string)($in['confirm'] ?? ''));
+    if ($err) {
+        throw new ApiError($err, 422);
+    }
+    db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([hash_password((string)$in['password']), $user['id']]);
+    bump_session_version((int)$user['id']); // log andre enheder ud
+    return [];
+}
+
+function action_key_register_options(array $in, array $user): array
+{
+    if (!role_requires_mfa($user['role']) && user_key_count((int)$user['id']) === 0) {
+        throw new ApiError('Sikkerhedsnøgler bruges kun af administratorer og koordinatorer.', 403);
+    }
+    return ['publicKey' => wa_create_args($user)->publicKey];
+}
+
+function action_key_register(array $in, array $user): array
+{
+    $name = in_str($in, 'name', 60, 'Navn på nøglen') ?: 'Sikkerhedsnøgle';
+    $first = user_key_count((int)$user['id']) === 0;
+    wa_finish_create($user, $in, $name);
+    $codes = null;
+    if ($first || backup_codes_left((int)$user['id']) === 0) {
+        $codes = generate_backup_codes((int)$user['id']);
+    }
+    if (auth_state($user) !== 'ok') {
+        mark_mfa_done();
+    }
+    return ['codes' => $codes];
+}
+
+function action_key_delete(array $in, array $user): array
+{
+    $id = (int)($in['key_id'] ?? 0);
+    if (role_requires_mfa($user['role']) && user_key_count((int)$user['id']) <= 1) {
+        throw new ApiError('Du skal have mindst én sikkerhedsnøgle. Tilføj en ny, før du sletter denne.', 409);
+    }
+    $st = db()->prepare('DELETE FROM webauthn_credentials WHERE id = ? AND user_id = ?');
+    $st->execute([$id, $user['id']]);
+    if ($st->rowCount() === 0) {
+        throw new ApiError('Nøglen findes ikke.', 404);
+    }
+    return [];
+}
+
+function action_codes_regenerate(array $in, array $user): array
+{
+    if (user_key_count((int)$user['id']) === 0) {
+        throw new ApiError('Registrér en sikkerhedsnøgle først.', 409);
+    }
+    return ['codes' => generate_backup_codes((int)$user['id'])];
+}
+
+/* ============================================================ andet login-trin */
+
+function mfa_throttle(array $user): void
+{
+    if (too_many_failures('mfa:' . $user['id'], 8) || too_many_failures('mfa-ip:' . client_ip(), 20)) {
+        throw new ApiError('For mange mislykkede forsøg. Vent 15 minutter og prøv igen.', 429);
+    }
+}
+
+function action_mfa_options(array $in, array $user): array
+{
+    mfa_throttle($user);
+    return ['publicKey' => wa_get_args($user)->publicKey];
+}
+
+function action_mfa_verify_key(array $in, array $user): array
+{
+    mfa_throttle($user);
+    try {
+        wa_finish_get($user, $in);
+    } catch (ApiError $e) {
+        record_failure('mfa:' . $user['id'], 'mfa-ip:' . client_ip());
+        throw $e;
+    }
+    mark_mfa_done();
+    return [];
+}
+
+function action_mfa_verify_code(array $in, array $user): array
+{
+    mfa_throttle($user);
+    if (!use_backup_code((int)$user['id'], (string)($in['code'] ?? ''))) {
+        record_failure('mfa:' . $user['id'], 'mfa-ip:' . client_ip());
+        throw new ApiError('Backup-koden er forkert eller allerede brugt.', 403);
+    }
+    mark_mfa_done();
+    return ['codes_left' => backup_codes_left((int)$user['id'])];
+}
+
+/* ======================================================== brugeradministration */
+
+function invite_link(string $raw): string
+{
+    return app_url() . '/accept.php?token=' . $raw;
+}
+
+function mail_invite(string $email, string $name, string $role, string $link, array $by): bool
+{
+    return send_mail($email, 'Invitation til ' . APP_NAME,
+        "Hej" . ($name !== '' ? " $name" : '') . "\n\n"
+        . $by['name'] . " har inviteret dig til " . APP_NAME . " som " . mb_strtolower(role_label($role)) . ".\n\n"
+        . "Opret din konto her (linket virker i 7 dage):\n$link\n");
+}
+
+function action_users_list(array $in, array $user): array
+{
+    $users = db()->query('SELECT u.id, u.email, u.name, u.role, u.created_at, u.last_login_at,
+            (SELECT COUNT(*) FROM webauthn_credentials w WHERE w.user_id = u.id) AS keys,
+            (SELECT COUNT(*) FROM backup_codes b WHERE b.user_id = u.id AND b.used_at IS NULL) AS codes_left
+            FROM users u ORDER BY u.name COLLATE NOCASE')->fetchAll();
+    foreach ($users as &$u) {
+        $u['id'] = (int)$u['id'];
+        $u['keys'] = (int)$u['keys'];
+        $u['codes_left'] = (int)$u['codes_left'];
+        $u['is_self'] = $u['id'] === (int)$user['id'];
+        $u['mfa_required'] = role_requires_mfa($u['role']);
+    }
+    unset($u);
+    $st = db()->prepare("SELECT t.id, t.email, t.name, t.role, t.created_at, t.expires_at, u.name AS invited_by
+            FROM user_tokens t LEFT JOIN users u ON u.id = t.created_by
+            WHERE t.type = 'invite' AND t.used_at IS NULL ORDER BY t.created_at DESC");
+    $st->execute();
+    $invites = array_map(function ($i) {
+        $i['id'] = (int)$i['id'];
+        $i['expired'] = $i['expires_at'] < now();
+        return $i;
+    }, $st->fetchAll());
+    return ['users' => $users, 'invites' => $invites, 'roles' => ROLES, 'mail_enabled' => MAIL_FROM !== ''];
+}
+
+function action_invite_user(array $in, array $user): array
+{
+    $email = str_email($in);
+    $name = in_str($in, 'name', 80, 'Navn');
+    $role = in_role($in);
+    $st = db()->prepare('SELECT 1 FROM users WHERE email = ?');
+    $st->execute([$email]);
+    if ($st->fetchColumn()) {
+        throw new ApiError('Der findes allerede en bruger med denne e-mail.', 409);
+    }
+    $link = invite_link(create_user_token('invite', $email, $name, $role, null, (int)$user['id']));
+    return ['link' => $link, 'mailed' => mail_invite($email, $name, $role, $link, $user)];
+}
+
+function action_invite_renew(array $in, array $user): array
+{
+    $st = db()->prepare("SELECT * FROM user_tokens WHERE id = ? AND type = 'invite' AND used_at IS NULL");
+    $st->execute([(int)($in['invite_id'] ?? 0)]);
+    $t = $st->fetch();
+    if (!$t) {
+        throw new ApiError('Invitationen findes ikke.', 404);
+    }
+    $link = invite_link(create_user_token('invite', $t['email'], $t['name'], $t['role'], null, (int)$user['id']));
+    return ['link' => $link, 'mailed' => mail_invite($t['email'], $t['name'], (string)$t['role'], $link, $user)];
+}
+
+function action_invite_revoke(array $in, array $user): array
+{
+    db()->prepare("DELETE FROM user_tokens WHERE id = ? AND type = 'invite' AND used_at IS NULL")->execute([(int)($in['invite_id'] ?? 0)]);
+    return [];
+}
+
+function action_user_update(array $in, array $user): array
+{
+    $target = find_user((int)($in['user_id'] ?? 0));
+    $name = in_str($in, 'name', 80, 'Navn', true);
+    $email = str_email($in);
+    $role = in_role($in);
+    $isSelf = (int)$target['id'] === (int)$user['id'];
+
+    if ($role !== $target['role']) {
+        if ($isSelf) {
+            throw new ApiError('Du kan ikke ændre din egen rolle. Bed en anden administrator om det.', 409);
+        }
+        if ($target['role'] === 'admin' && admin_count() <= 1) {
+            throw new ApiError('Der skal altid være mindst én administrator.', 409);
+        }
+    }
+    $st = db()->prepare('SELECT 1 FROM users WHERE email = ? AND id != ?');
+    $st->execute([$email, $target['id']]);
+    if ($st->fetchColumn()) {
+        throw new ApiError('En anden bruger har allerede denne e-mail.', 409);
+    }
+    db()->prepare('UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?')->execute([$name, $email, $role, $target['id']]);
+    if ($role !== $target['role']) {
+        bump_session_version((int)$target['id']); // ny rolle gælder fra næste login
+    }
+    return [];
+}
+
+function action_user_delete(array $in, array $user): array
+{
+    $target = find_user((int)($in['user_id'] ?? 0));
+    if ((int)$target['id'] === (int)$user['id']) {
+        throw new ApiError('Du kan ikke slette dig selv.', 409);
+    }
+    if ($target['role'] === 'admin' && admin_count() <= 1) {
+        throw new ApiError('Den sidste administrator kan ikke slettes.', 409);
+    }
+    db()->prepare('DELETE FROM users WHERE id = ?')->execute([$target['id']]);
+    return [];
+}
+
+function action_user_reset_password(array $in, array $user): array
+{
+    $target = find_user((int)($in['user_id'] ?? 0));
+    $link = app_url() . '/accept.php?token=' . create_user_token('reset', $target['email'], $target['name'], null, (int)$target['id'], (int)$user['id']);
+    $mailed = send_mail($target['email'], 'Nulstil din adgangskode til ' . APP_NAME,
+        "Hej {$target['name']}\n\nDu kan vælge en ny adgangskode her (linket virker i 24 timer):\n$link\n\n"
+        . "Har du ikke bedt om dette, kan du se bort fra mailen.\n");
+    return ['link' => $link, 'mailed' => $mailed];
+}
+
+function action_user_reset_mfa(array $in, array $user): array
+{
+    $target = find_user((int)($in['user_id'] ?? 0));
+    if ((int)$target['id'] === (int)$user['id']) {
+        throw new ApiError('Administrér dine egne nøgler under "Min konto".', 409);
+    }
+    db()->prepare('DELETE FROM webauthn_credentials WHERE user_id = ?')->execute([$target['id']]);
+    db()->prepare('DELETE FROM backup_codes WHERE user_id = ?')->execute([$target['id']]);
+    bump_session_version((int)$target['id']);
+    return [];
+}

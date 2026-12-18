@@ -1,0 +1,11 @@
+# Databasen indeholder brugere, adgangskode-hashes og svar – må aldrig i git
+data/*
+!data/.htaccess
+*.sqlite
+*.sqlite-*
+
+# Lokale overstyringer
+config.local.php
+.DS_Store
+.idea/
+.vscode/

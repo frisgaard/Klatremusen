@@ -1,0 +1,136 @@
+/* Brugeradministration (kun administratorer) */
+$(function () {
+    'use strict';
+    var A = window.Aftalt, esc = A.esc;
+    var $app = $('#users-app');
+    var data = null;
+
+    function load() {
+        return A.api('users_list', {}).done(function (d) { data = d; render(); });
+    }
+
+    function roleSelect(u) {
+        return '<select class="role-select" data-id="' + u.id + '"' + (u.is_self ? ' disabled title="Du kan ikke ændre din egen rolle"' : '') + '>' +
+            Object.keys(data.roles).map(function (r) {
+                return '<option value="' + r + '"' + (r === u.role ? ' selected' : '') + '>' + esc(data.roles[r]) + '</option>';
+            }).join('') + '</select>';
+    }
+
+    function mfaStatus(u) {
+        if (!u.mfa_required) return '<span class="muted">Ikke krævet</span>';
+        if (!u.keys) return '<span class="badge badge-warn">Ingen nøgle endnu</span>';
+        return '<span class="badge badge-ok">' + u.keys + (u.keys === 1 ? ' nøgle' : ' nøgler') + '</span> ' +
+            '<span class="small ' + (u.codes_left <= 3 ? 'warn' : 'muted') + '">' + u.codes_left + ' koder</span>';
+    }
+
+    function render() {
+        var adminCount = data.users.filter(function (u) { return u.role === 'admin'; }).length;
+        var h = '<section class="card"><h2>Brugere <span class="muted">(' + data.users.length + ')</span></h2>' +
+            '<div class="table-scroll"><table class="list users-table"><thead><tr><th>Navn</th><th>E-mail</th><th>Rolle</th><th>2FA</th><th>Sidst logget ind</th><th></th></tr></thead><tbody>';
+        data.users.forEach(function (u) {
+            var lastAdmin = u.role === 'admin' && adminCount <= 1;
+            h += '<tr data-id="' + u.id + '"><td><strong>' + esc(u.name) + '</strong>' + (u.is_self ? ' <span class="badge">Dig</span>' : '') + '</td>' +
+                '<td>' + esc(u.email) + '</td><td>' + roleSelect(u) + '</td><td>' + mfaStatus(u) + '</td>' +
+                '<td class="muted small">' + (u.last_login_at ? A.fmtDateTime(u.last_login_at) : 'Aldrig') + '</td>' +
+                '<td><div class="actions">' +
+                '<button type="button" class="btn btn-tiny" data-act="edit">Rediger</button>' +
+                '<button type="button" class="btn btn-tiny" data-act="reset-pw">Ny adgangskode</button>' +
+                (!u.is_self && u.keys ? '<button type="button" class="btn btn-tiny" data-act="reset-mfa">Nulstil nøgler</button>' : '') +
+                (!u.is_self && !lastAdmin ? '<button type="button" class="btn btn-tiny btn-danger" data-act="delete">Slet</button>' : '') +
+                '</div></td></tr>';
+        });
+        h += '</tbody></table></div></section>';
+
+        h += '<section class="card"><h2>Ventende invitationer <span class="muted">(' + data.invites.length + ')</span></h2>';
+        if (!data.invites.length) {
+            h += '<p class="muted">Ingen ventende invitationer.</p>';
+        } else {
+            h += '<div class="table-scroll"><table class="list"><thead><tr><th>E-mail</th><th>Navn</th><th>Rolle</th><th>Inviteret af</th><th>Udløber</th><th></th></tr></thead><tbody>';
+            data.invites.forEach(function (i) {
+                h += '<tr data-invite="' + i.id + '"><td>' + esc(i.email) + '</td><td>' + esc(i.name) + '</td><td>' + esc(data.roles[i.role] || i.role) + '</td>' +
+                    '<td>' + esc(i.invited_by || '–') + '</td><td class="small ' + (i.expired ? 'warn' : 'muted') + '">' +
+                    (i.expired ? 'Udløbet' : A.fmtDateTime(i.expires_at)) + '</td>' +
+                    '<td class="actions"><button type="button" class="btn btn-small invite-renew">Nyt link</button> ' +
+                    '<button type="button" class="btn btn-small btn-danger invite-revoke">Tilbagekald</button></td></tr>';
+            });
+            h += '</tbody></table></div>';
+        }
+        h += '</section>';
+        $app.html(h);
+    }
+
+    function userById(id) { return data.users.filter(function (u) { return u.id === +id; })[0]; }
+
+    function showLink(title, text, r) {
+        A.modal(title, '<p>' + text + '</p>' +
+            (r.mailed ? '<div class="alert alert-ok">Der er sendt en e-mail med linket.</div>'
+                : '<div class="alert">Der er ikke sendt nogen e-mail' + (data.mail_enabled ? ' (afsendelse fejlede)' : ' (MAIL_FROM er ikke sat i config.php)') + '. Send selv linket til personen.</div>') +
+            '<div class="copy-field"><input type="text" readonly value="' + esc(r.link) + '"><button type="button" class="btn btn-primary copy-link">Kopiér</button></div>')
+            .on('click', '.copy-link', function () { A.copy(r.link); });
+    }
+
+    $('#invite-form').on('submit', function (e) {
+        e.preventDefault();
+        var f = this;
+        A.api('invite_user', { email: f.email.value, name: f.name.value, role: f.role.value }).done(function (r) {
+            showLink('Invitation oprettet', 'Linket virker i 7 dage og kan kun bruges én gang.', r);
+            f.reset();
+            load();
+        });
+    });
+
+    $app.on('change', '.role-select', function () {
+        var $s = $(this), u = userById($s.data('id')), role = $s.val();
+        var msg = 'Skift ' + u.name + ' til ' + data.roles[role] + '?';
+        if (role !== 'user' && u.role === 'user') msg += '\n\nBrugeren skal registrere en sikkerhedsnøgle ved næste login.';
+        if (!confirm(msg)) { $s.val(u.role); return; }
+        A.api('user_update', { user_id: u.id, name: u.name, email: u.email, role: role })
+            .done(function () { A.toast('Rollen er ændret', 'success'); load(); })
+            .fail(function () { $s.val(u.role); });
+    });
+
+    $app.on('click', '[data-act]', function () {
+        var act = $(this).data('act'), u = userById($(this).closest('tr').data('id'));
+        if (act === 'edit') {
+            var $m = A.modal('Rediger ' + u.name, '<form class="stack">' +
+                '<label class="field"><span>Navn</span><input type="text" name="name" maxlength="80" required></label>' +
+                '<label class="field"><span>E-mail</span><input type="email" name="email" maxlength="254" required></label>' +
+                '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
+            var f = $m.find('form')[0];
+            f.name.value = u.name; f.email.value = u.email;
+            $(f).on('submit', function (e) {
+                e.preventDefault();
+                A.api('user_update', { user_id: u.id, name: f.name.value, email: f.email.value, role: u.role })
+                    .done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
+            });
+        } else if (act === 'reset-pw') {
+            if (confirm('Lav et link, så ' + u.name + ' kan vælge en ny adgangskode?')) {
+                A.api('user_reset_password', { user_id: u.id }).done(function (r) {
+                    showLink('Link til ny adgangskode', 'Linket virker i 24 timer. Sikkerhedsnøglen kræves stadig ved login.', r);
+                });
+            }
+        } else if (act === 'reset-mfa') {
+            if (confirm('Fjern alle sikkerhedsnøgler og backup-koder for ' + u.name + '?\n\nBrug dette hvis nøglen er mistet. Brugeren logges ud og skal registrere en ny nøgle ved næste login.')) {
+                A.api('user_reset_mfa', { user_id: u.id }).done(function () { A.toast('Nøglerne er nulstillet', 'success'); load(); });
+            }
+        } else if (act === 'delete') {
+            if (confirm('Slet ' + u.name + ' (' + u.email + ') permanent?\n\nBrugerens svar bliver stående under navnet, og afstemninger brugeren har oprettet kan fortsat administreres af administratorer.')) {
+                A.api('user_delete', { user_id: u.id }).done(function () { A.toast('Brugeren er slettet', 'success'); load(); });
+            }
+        }
+    });
+
+    $app.on('click', '.invite-renew', function () {
+        A.api('invite_renew', { invite_id: $(this).closest('tr').data('invite') }).done(function (r) {
+            showLink('Nyt invitationslink', 'Det gamle link virker ikke længere. Det nye virker i 7 dage.', r);
+            load();
+        });
+    });
+    $app.on('click', '.invite-revoke', function () {
+        if (confirm('Tilbagekald invitationen?')) {
+            A.api('invite_revoke', { invite_id: $(this).closest('tr').data('invite') }).done(load);
+        }
+    });
+
+    load();
+});
