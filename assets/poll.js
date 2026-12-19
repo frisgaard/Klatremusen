@@ -42,6 +42,8 @@ $(function () {
         var p = data.poll;
         var h = '';
         if (data.can_manage) h += renderAdminBar();
+        else if (data.can_delete) h += '<section class="card admin-bar"><div class="admin-actions"><span class="muted small">Ingen har svaret endnu.</span>' +
+            '<button type="button" class="btn btn-small btn-danger" data-act="delete">🗑 Slet afstemningen</button></div></section>';
         h += '<section class="card poll-head">' +
             '<div class="poll-meta">' + (p.author_name ? esc(p.author_name) + ' inviterer' : 'Afstemning') +
             ' · ' + esc(p.kind_label || (p.type === 'date' ? 'Tidspunkt' : 'Valg')) + '</div>' +
@@ -77,7 +79,9 @@ $(function () {
             (p.closed
                 ? '<button type="button" class="btn btn-small" data-act="reopen">🔓 Genåbn</button>'
                 : '<button type="button" class="btn btn-small" data-act="close">🔒 Luk uden valg</button>') +
-            '<button type="button" class="btn btn-small btn-danger" data-act="delete">🗑 Slet</button>' +
+            (data.can_delete
+                ? '<button type="button" class="btn btn-small btn-danger" data-act="delete">🗑 Slet</button>'
+                : '<button type="button" class="btn btn-small btn-danger" data-act="delete" disabled title="Der er svaret på afstemningen, så den kan ikke slettes. Luk den i stedet.">🗑 Slet</button>') +
             '</div></section>';
     }
 
@@ -510,7 +514,7 @@ $(function () {
         } else if (act === 'reopen') {
             A.api('reopen_poll', base({})).done(function () { editing = null; load(); });
         } else if (act === 'delete') {
-            if (confirm('Slet afstemningen permanent, inkl. alle svar og kommentarer?')) {
+            if (confirm('Slet afstemningen permanent? Det kan ikke fortrydes.')) {
                 A.api('delete_poll', base({})).done(function () { location.href = 'index.php'; });
             }
         } else if (act === 'edit') {

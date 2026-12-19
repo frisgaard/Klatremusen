@@ -59,6 +59,7 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
 - **Arrangørpanel** for ejeren og administratorer: redigér titel og indstillinger, tilføj eller slet muligheder, slet svar og kommentarer
+- **Sletning af afstemninger:** administratorer og koordinatorer (også dem, der ikke har oprettet den) kan slette en afstemning, så længe **ingen har svaret** på den. Når der er svar, kan den kun lukkes
 - **Vælg endeligt tidspunkt** og luk afstemningen → deltagerne kan hente en **.ics-kalenderfil**
 - **Skjulte resultater** (kun arrangøren ser svarene)
 - **Begrænsning af antal "ja" pr. mulighed** (fx tilmelding til tider med få pladser)

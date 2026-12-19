@@ -505,6 +505,7 @@ function action_get_poll(array $in, array $user): array
         'categories'     => categories_public(),
         'can_manage'     => $manage,
         'can_approve'    => is_staff($user),
+        'can_delete'     => is_staff($user) && poll_answer_count($poll['id']) === 0,
         'cancel_notice_days' => CANCEL_NOTICE_DAYS,
         'results_hidden' => $hidden,
         'own'            => $own ? ['id' => (int)$own['id']] : null,
@@ -1289,10 +1290,24 @@ function action_reopen_poll(array $in, array $user): array
     return [];
 }
 
+/** Antal deltagere, der har svaret på afstemningen */
+function poll_answer_count(string $pollId): int
+{
+    $st = db()->prepare('SELECT COUNT(*) FROM participants WHERE poll_id = ?');
+    $st->execute([$pollId]);
+    return (int)$st->fetchColumn();
+}
+
+/** Administratorer og koordinatorer kan slette en afstemning, så længe ingen har svaret på den */
 function action_delete_poll(array $in, array $user): array
 {
     $poll = load_poll_for($in, $user);
-    require_manage($poll, $user);
+    if (!is_staff($user)) {
+        throw new ApiError('Kun administratorer og koordinatorer kan slette afstemninger.', 403);
+    }
+    if (poll_answer_count($poll['id']) > 0) {
+        throw new ApiError('Afstemningen kan ikke slettes, fordi der er svaret på den. Luk den i stedet.', 409);
+    }
     db()->prepare('DELETE FROM polls WHERE id = ?')->execute([$poll['id']]);
     return [];
 }
