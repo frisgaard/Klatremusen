@@ -36,18 +36,26 @@ $(function () {
         return out.length ? '<div class="badges">' + out.join(' ') + '</div>' : '<span class="muted small">Ingen</span>';
     }
 
+    function traineeStatus(t) {
+        if (!t) return '<span class="muted small">Nej</span>';
+        var d = t.mode === 'courses' ? t.done + ' af ' + t.courses + ' kurser'
+            : t.mode === 'date' ? 'til ' + A.fmtDate(t.until, true) : 'indtil det fjernes';
+        return '<span class="badge badge-trainee">Føl</span> <span class="small muted">' + esc(d) + '</span>';
+    }
+
     function render() {
         var adminCount = data.users.filter(function (u) { return u.role === 'admin'; }).length;
         var h = '<section class="card"><h2>Brugere <span class="muted">(' + data.users.length + ')</span></h2>' +
-            '<div class="table-scroll"><table class="list users-table"><thead><tr><th>Navn</th><th>E-mail</th><th>Rolle</th><th>Niveauer</th><th>2FA</th><th>Sidst logget ind</th><th></th></tr></thead><tbody>';
+            '<div class="table-scroll"><table class="list users-table"><thead><tr><th>Navn</th><th>E-mail</th><th>Rolle</th><th>Niveauer</th><th>Føl</th><th>2FA</th><th>Sidst logget ind</th><th></th></tr></thead><tbody>';
         data.users.forEach(function (u) {
             var lastAdmin = u.role === 'admin' && adminCount <= 1;
             h += '<tr data-id="' + u.id + '"><td><strong>' + esc(u.name) + '</strong>' + (u.is_self ? ' <span class="badge">Dig</span>' : '') + '</td>' +
-                '<td>' + esc(u.email) + '</td><td>' + roleSelect(u) + '</td><td>' + levelBadges(u) + '</td><td>' + mfaStatus(u) + '</td>' +
+                '<td>' + esc(u.email) + '</td><td>' + roleSelect(u) + '</td><td>' + levelBadges(u) + '</td><td>' + traineeStatus(u.trainee) + '</td><td>' + mfaStatus(u) + '</td>' +
                 '<td class="muted small">' + (u.last_login_at ? A.fmtDateTime(u.last_login_at) : 'Aldrig') + '</td>' +
                 '<td><div class="actions">' +
                 '<button type="button" class="btn btn-tiny" data-act="edit">Rediger</button>' +
                 '<button type="button" class="btn btn-tiny" data-act="levels">Niveauer</button>' +
+                '<button type="button" class="btn btn-tiny" data-act="trainee">Føl</button>' +
                 '<button type="button" class="btn btn-tiny" data-act="reset-pw">Ny adgangskode</button>' +
                 (!u.is_self && u.keys ? '<button type="button" class="btn btn-tiny" data-act="reset-mfa">Nulstil nøgler</button>' : '') +
                 (!u.is_self && !lastAdmin ? '<button type="button" class="btn btn-tiny btn-danger" data-act="delete">Slet</button>' : '') +
@@ -135,6 +143,33 @@ $(function () {
                 e.preventDefault();
                 A.api('user_levels_set', { user_id: u.id, level_ids: $(this).find('[name=level]:checked').map(function () { return +this.value; }).get() })
                     .done(function () { $lm.close(); A.toast('Niveauerne er gemt', 'success'); load(); });
+            });
+        } else if (act === 'trainee') {
+            var t = u.trainee || { mode: '' };
+            var tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+            var $tm = A.modal('Føl – ' + u.name, '<form class="stack trainee-form">' +
+                '<div class="checks">' +
+                '<label class="check"><input type="radio" name="mode" value=""> Ikke føl</label>' +
+                '<label class="check"><input type="radio" name="mode" value="manual"> Føl, indtil det fjernes</label>' +
+                '<label class="check"><input type="radio" name="mode" value="courses"> Føl til et antal tildelte kurser: ' +
+                '<input type="number" name="courses" min="1" max="999" class="input-small" aria-label="Antal kurser"></label>' +
+                '<label class="check"><input type="radio" name="mode" value="date"> Føl indtil datoen: ' +
+                '<input type="date" name="until" min="' + A.ymd(tomorrow) + '" aria-label="Dato"></label>' +
+                '</div>' +
+                (u.trainee && u.trainee.mode === 'courses' ? '<p class="small">Tildelt som føl indtil nu: <strong>' + u.trainee.done + '</strong> kurser.</p>' : '') +
+                '<p class="muted small">Føl-status ophæves automatisk, når antallet af kurser er tildelt, eller når datoen er nået. ' +
+                'Et føl tæller ikke som instruktør, og kurserne kan sætte et loft over antallet af føl.</p>' +
+                '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
+            var tf = $tm.find('form')[0];
+            $(tf).find('[name=mode][value="' + (t.mode || '') + '"]').prop('checked', true);
+            tf.courses.value = t.courses || ''; tf.until.value = t.until || '';
+            $(tf).on('focus input', '[name=courses]', function () { $(tf).find('[name=mode][value=courses]').prop('checked', true); });
+            $(tf).on('focus change', '[name=until]', function () { $(tf).find('[name=mode][value=date]').prop('checked', true); });
+            $(tf).on('submit', function (e) {
+                e.preventDefault();
+                var mode = $(tf).find('[name=mode]:checked').val() || '';
+                A.api('user_trainee_set', { user_id: u.id, mode: mode, courses: tf.courses.value, until: tf.until.value })
+                    .done(function () { $tm.close(); A.toast(mode ? 'Brugeren er markeret som føl' : 'Føl-status er fjernet', 'success'); load(); });
             });
         } else if (act === 'reset-pw') {
             if (confirm('Lav et link, så ' + u.name + ' kan vælge en ny adgangskode?')) {

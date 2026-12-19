@@ -19,7 +19,7 @@ const ACTIONS = [
     // instruktørniveauer og kursuskategorier (læses af koordinatorer og administratorer, rettes kun af administratorer)
     'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
-    'user_levels_set' => 'admin', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
     'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
@@ -311,6 +311,7 @@ function action_get_poll(array $in, array $user): array
     $db = db();
 
     $options = fetch_options($poll);
+    $trainees = trainee_user_ids();
 
     $st = $db->prepare('SELECT p.id, COALESCE(u.name, p.name) AS name, p.user_id, p.updated_at
                         FROM participants p LEFT JOIN users u ON u.id = p.user_id
@@ -321,28 +322,50 @@ function action_get_poll(array $in, array $user): array
         $participants[(int)$p['id']] = [
             'id' => (int)$p['id'], 'name' => $p['name'], 'user_id' => $p['user_id'] !== null ? (int)$p['user_id'] : null,
             'updated_at' => $p['updated_at'], 'votes' => new stdClass(),
+            'trainee' => $p['user_id'] !== null && isset($trainees[(int)$p['user_id']]),
         ];
     }
 
     $st = $db->prepare('SELECT v.participant_id, v.option_id, v.value FROM votes v
                         JOIN participants p ON p.id = v.participant_id WHERE p.poll_id = ?');
     $st->execute([$poll['id']]);
-    $yes = $maybe = [];
+    $yes = $maybe = $yesT = [];
     foreach ($st->fetchAll() as $v) {
         $oid = (int)$v['option_id'];
         $val = (int)$v['value'];
         $participants[(int)$v['participant_id']]['votes']->{$oid} = $val;
         if ($val === 2) {
             $yes[$oid] = ($yes[$oid] ?? 0) + 1;
+            if ($participants[(int)$v['participant_id']]['trainee']) {
+                $yesT[$oid] = ($yesT[$oid] ?? 0) + 1;
+            }
         } elseif ($val === 1) {
             $maybe[$oid] = ($maybe[$oid] ?? 0) + 1;
         }
     }
 
+    // Tildelte instruktører og føl pr. dato. Er resultaterne skjult, ser man kun sin egen tildeling.
+    $assigned = [];
+    $st = $db->prepare('SELECT a.option_id, a.user_id, u.name FROM assignments a
+                        JOIN options o ON o.id = a.option_id JOIN users u ON u.id = a.user_id
+                        WHERE o.poll_id = ? ORDER BY u.name COLLATE NOCASE');
+    $st->execute([$poll['id']]);
+    foreach ($st->fetchAll() as $a) {
+        if ($hidden && (int)$a['user_id'] !== (int)$user['id']) {
+            continue;
+        }
+        $assigned[(int)$a['option_id']][] = [
+            'user_id' => (int)$a['user_id'], 'name' => $a['name'], 'trainee' => isset($trainees[(int)$a['user_id']]),
+        ];
+    }
+
     $limit = $poll['limit_per_option'] !== null ? (int)$poll['limit_per_option'] : null;
+    $cats = categories_all();
     $optOut = [];
     foreach ($options as $o) {
         $oid = (int)$o['id'];
+        $cat = $o['category_id'] !== null ? ($cats[(int)$o['category_id']] ?? null) : null;
+        $tMax = $cat && $cat['trainees_max'] !== null ? (int)$cat['trainees_max'] : null;
         $optOut[] = [
             'id'    => $oid,
             'label' => $o['label'],
@@ -355,6 +378,11 @@ function action_get_poll(array $in, array $user): array
             'yes'   => $hidden ? null : ($yes[$oid] ?? 0),
             'maybe' => $hidden ? null : ($maybe[$oid] ?? 0),
             'full'  => $limit !== null && ($yes[$oid] ?? 0) >= $limit,
+            'instructors_wanted' => $cat && $cat['instructors_wanted'] !== null ? (int)$cat['instructors_wanted'] : null,
+            'trainees_max'       => $tMax,
+            'yes_trainees'       => $hidden ? null : ($yesT[$oid] ?? 0),
+            'trainees_full'      => $tMax !== null && ($yesT[$oid] ?? 0) >= $tMax,
+            'assigned'           => $assigned[$oid] ?? [],
         ];
     }
 
@@ -398,7 +426,7 @@ function action_get_poll(array $in, array $user): array
             'created_at'       => $poll['created_at'],
             'can_vote'         => !$poll['closed'] && !$passed,
         ],
-        'me'             => ['id' => (int)$user['id'], 'name' => $user['name']],
+        'me'             => ['id' => (int)$user['id'], 'name' => $user['name'], 'trainee' => isset($trainees[(int)$user['id']])],
         'categories'     => categories_public(),
         'can_manage'     => $manage,
         'results_hidden' => $hidden,
@@ -577,6 +605,9 @@ function action_save_vote(array $in, array $user): array
                 }
             }
         }
+        if (is_trainee((int)$user['id'])) {
+            check_trainee_room($poll, $options, $votes, $pid);
+        }
         $ts = now();
         if ($existing) {
             $db->prepare('UPDATE participants SET name = ?, updated_at = ? WHERE id = ?')->execute([$user['name'], $ts, $pid]);
@@ -597,6 +628,86 @@ function action_save_vote(array $in, array $user): array
     }
     touch_poll($poll['id']);
     return ['participant_id' => $pid];
+}
+
+/** Et føl kan ikke svare ja på en dato, hvor kursets max antal føl allerede har svaret ja */
+function check_trainee_room(array $poll, array $options, array $votes, int $pid): void
+{
+    $cats = categories_all();
+    $trainees = trainee_user_ids();
+    $st = db()->prepare('SELECT p.user_id FROM votes v JOIN participants p ON p.id = v.participant_id
+                         WHERE v.option_id = ? AND v.value = 2 AND v.participant_id != ? AND p.user_id IS NOT NULL');
+    foreach ($options as $o) {
+        $cat = $o['category_id'] !== null ? ($cats[(int)$o['category_id']] ?? null) : null;
+        if ($votes[(int)$o['id']] !== 2 || !$cat || $cat['trainees_max'] === null) {
+            continue;
+        }
+        $st->execute([(int)$o['id'], $pid]);
+        $n = count(array_filter($st->fetchAll(PDO::FETCH_COLUMN), fn($uid) => isset($trainees[(int)$uid])));
+        if ($n >= (int)$cat['trainees_max']) {
+            throw new ApiError('Der er ikke plads til flere føl på: ' . option_label($o, $poll['type']), 409);
+        }
+    }
+}
+
+/** Arrangøren tildeler instruktører og føl til én dato. Hver tildeling tæller som ét kursus. */
+function action_assign_set(array $in, array $user): array
+{
+    $poll = load_poll_for($in, $user);
+    if (!can_manage_poll($poll, $user)) {
+        throw new ApiError('Kun arrangøren kan tildele instruktører.', 403);
+    }
+    $oid = (int)($in['option_id'] ?? 0);
+    $opt = null;
+    foreach (fetch_options($poll) as $o) {
+        if ((int)$o['id'] === $oid) {
+            $opt = $o;
+        }
+    }
+    if (!$opt) {
+        throw new ApiError('Muligheden findes ikke.', 404);
+    }
+    $st = db()->prepare('SELECT user_id FROM participants WHERE poll_id = ? AND user_id IS NOT NULL');
+    $st->execute([$poll['id']]);
+    $allowed = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
+    $ids = [];
+    foreach ((is_array($in['user_ids'] ?? null) ? $in['user_ids'] : []) as $raw) {
+        $uid = (int)$raw;
+        if (!isset($allowed[$uid])) {
+            throw new ApiError('Man kan kun tildele brugere, der har svaret på afstemningen.', 422);
+        }
+        $ids[$uid] = true;
+    }
+    $ids = array_keys($ids);
+
+    $trainees = trainee_user_ids();
+    $cat = $opt['category_id'] !== null ? (categories_all()[(int)$opt['category_id']] ?? null) : null;
+    $nT = count(array_filter($ids, fn($id) => isset($trainees[$id])));
+    if ($cat && $cat['trainees_max'] !== null && $nT > (int)$cat['trainees_max']) {
+        throw new ApiError('Der må højst være ' . (int)$cat['trainees_max'] . ' føl på ' . $cat['name'] . '.', 422);
+    }
+
+    $db = db();
+    $db->beginTransaction();
+    try {
+        $st = $db->prepare('SELECT user_id FROM assignments WHERE option_id = ?');
+        $st->execute([$oid]);
+        $before = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+        $del = $db->prepare('DELETE FROM assignments WHERE option_id = ? AND user_id = ?');
+        foreach (array_diff($before, $ids) as $uid) {
+            $del->execute([$oid, $uid]);
+        }
+        $ins = $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)');
+        foreach (array_diff($ids, $before) as $uid) {
+            $ins->execute([$oid, $uid, isset($trainees[$uid]) ? 1 : 0, $user['id'], now()]);
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    touch_poll($poll['id']);
+    return [];
 }
 
 function action_delete_participant(array $in, array $user): array
@@ -687,6 +798,7 @@ function action_delete_poll(array $in, array $user): array
 
 function action_account_get(array $in, array $user): array
 {
+    expire_trainees();
     $keys = array_map(fn($k) => [
         'id' => (int)$k['id'], 'name' => $k['name'], 'created_at' => $k['created_at'], 'last_used_at' => $k['last_used_at'],
     ], wa_user_credentials((int)$user['id']));
@@ -701,6 +813,7 @@ function action_account_get(array $in, array $user): array
         'codes_left'   => backup_codes_left((int)$user['id']),
         'levels'       => user_level_names((int)$user['id']),
         'levels_inherited' => user_inherited_level_names((int)$user['id']),
+        'trainee'      => trainee_info(find_user((int)$user['id'])),
     ];
 }
 
@@ -831,7 +944,9 @@ function mail_invite(string $email, string $name, string $role, string $link, ar
 
 function action_users_list(array $in, array $user): array
 {
+    expire_trainees();
     $users = db()->query('SELECT u.id, u.email, u.name, u.role, u.created_at, u.last_login_at,
+            u.trainee_mode, u.trainee_courses, u.trainee_until, u.trainee_since,
             (SELECT COUNT(*) FROM webauthn_credentials w WHERE w.user_id = u.id) AS keys,
             (SELECT COUNT(*) FROM backup_codes b WHERE b.user_id = u.id AND b.used_at IS NULL) AS codes_left
             FROM users u ORDER BY u.name COLLATE NOCASE')->fetchAll();
@@ -841,6 +956,8 @@ function action_users_list(array $in, array $user): array
         $u['codes_left'] = (int)$u['codes_left'];
         $u['is_self'] = $u['id'] === (int)$user['id'];
         $u['mfa_required'] = role_requires_mfa($u['role']);
+        $u['trainee'] = trainee_info($u);
+        unset($u['trainee_mode'], $u['trainee_courses'], $u['trainee_until'], $u['trainee_since']);
     }
     unset($u);
     $st = db()->prepare("SELECT t.id, t.email, t.name, t.role, t.created_at, t.expires_at, u.name AS invited_by
@@ -1070,6 +1187,20 @@ function action_level_delete(array $in, array $user): array
     return [];
 }
 
+/** Valgfrit lille heltal (tomt = ingen værdi) */
+function in_small_int(array $in, string $key, string $label, int $min): ?int
+{
+    $v = $in[$key] ?? null;
+    if ($v === null || $v === '') {
+        return null;
+    }
+    $n = filter_var($v, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => 99]]);
+    if ($n === false) {
+        throw new ApiError($label . ' skal være et tal mellem ' . $min . ' og 99.', 422);
+    }
+    return $n;
+}
+
 function action_categories_list(array $in, array $user): array
 {
     $usage = [];
@@ -1080,6 +1211,8 @@ function action_categories_list(array $in, array $user): array
         'id' => $c['id'], 'name' => $c['name'], 'color' => $c['color'],
         'start' => $c['default_start'], 'end' => $c['default_end'],
         'level_ids' => $c['level_ids'], 'polls' => $usage[$c['id']] ?? 0,
+        'instructors_wanted' => $c['instructors_wanted'] !== null ? (int)$c['instructors_wanted'] : null,
+        'trainees_max' => $c['trainees_max'] !== null ? (int)$c['trainees_max'] : null,
     ], categories_all()));
     return ['categories' => $cats, 'levels' => all_levels(), 'colors' => CATEGORY_COLORS, 'can_edit' => is_site_admin($user)];
 }
@@ -1101,6 +1234,8 @@ function action_category_save(array $in, array $user): array
         throw new ApiError('Standardtidsrummet er ugyldigt (slut skal være efter start).', 422);
     }
     $levels = in_level_ids($in);
+    $wanted = in_small_int($in, 'instructors_wanted', 'Ønskede instruktører', 1);
+    $traineesMax = in_small_int($in, 'trainees_max', 'Max antal føl', 0);
     $st = db()->prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?');
     $st->execute([$name, $id]);
     if ($st->fetchColumn()) {
@@ -1111,15 +1246,17 @@ function action_category_save(array $in, array $user): array
     $db->beginTransaction();
     try {
         if ($id > 0) {
-            $st = $db->prepare('UPDATE categories SET name = ?, color = ?, default_start = ?, default_end = ? WHERE id = ?');
-            $st->execute([$name, $color, $start ?: null, $end ?: null, $id]);
+            $st = $db->prepare('UPDATE categories SET name = ?, color = ?, default_start = ?, default_end = ?,
+                                instructors_wanted = ?, trainees_max = ? WHERE id = ?');
+            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $id]);
             if ($st->rowCount() === 0) {
                 throw new ApiError('Kursuskategorien findes ikke.', 404);
             }
         } else {
             $pos = (int)$db->query('SELECT COALESCE(MAX(position), 0) + 1 FROM categories')->fetchColumn();
-            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, position, created_at) VALUES (?,?,?,?,?,?)')
-               ->execute([$name, $color, $start ?: null, $end ?: null, $pos, now()]);
+            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, instructors_wanted, trainees_max, position, created_at)
+                          VALUES (?,?,?,?,?,?,?,?)')
+               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $pos, now()]);
             $id = (int)$db->lastInsertId();
         }
         $db->prepare('DELETE FROM category_levels WHERE category_id = ?')->execute([$id]);
@@ -1143,6 +1280,42 @@ function action_category_delete(array $in, array $user): array
     if ($st->rowCount() === 0) {
         throw new ApiError('Kursuskategorien findes ikke.', 404);
     }
+    return [];
+}
+
+function action_user_trainee_set(array $in, array $user): array
+{
+    $target = find_user((int)($in['user_id'] ?? 0));
+    $mode = (string)($in['mode'] ?? '');
+    if ($mode === '') {
+        db()->prepare('UPDATE users SET trainee_mode = NULL, trainee_courses = NULL, trainee_until = NULL, trainee_since = NULL WHERE id = ?')
+            ->execute([$target['id']]);
+        return [];
+    }
+    if (!isset(TRAINEE_MODES[$mode])) {
+        throw new ApiError('Ugyldig føl-type', 422);
+    }
+    $courses = null;
+    $until = null;
+    if ($mode === 'courses') {
+        $courses = filter_var($in['courses'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 999]]);
+        if ($courses === false) {
+            throw new ApiError('Angiv hvor mange kurser brugeren skal være føl på (1–999).', 422);
+        }
+    } elseif ($mode === 'date') {
+        $until = (string)($in['until'] ?? '');
+        if (!valid_date($until) || $until <= date('Y-m-d')) {
+            throw new ApiError('Vælg en dato efter i dag.', 422);
+        }
+    }
+    // En ny føl-periode starter forfra med at tælle kurser; en rettelse af en igangværende periode gør ikke
+    $since = $target['trainee_mode'] ? $target['trainee_since'] : now();
+    if ($mode === 'courses' && $courses <= trainee_courses_done((int)$target['id'], $since)) {
+        throw new ApiError('Brugeren har allerede fået ' . trainee_courses_done((int)$target['id'], $since)
+            . ' kurser som føl i denne periode. Vælg et højere antal.', 422);
+    }
+    db()->prepare('UPDATE users SET trainee_mode = ?, trainee_courses = ?, trainee_until = ?, trainee_since = ? WHERE id = ?')
+        ->execute([$mode, $courses, $until, $since, $target['id']]);
     return [];
 }
 

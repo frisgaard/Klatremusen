@@ -19,11 +19,12 @@ $(function () {
         if (!data.categories.length) {
             h += '<p class="muted">Der er ingen kursuskategorier.</p>';
         } else {
-            h += '<div class="table-scroll"><table class="list categories-table"><thead><tr><th>Navn</th><th>Standardtid</th><th>Kræver niveauer</th><th>Bruges i</th>' +
+            h += '<div class="table-scroll"><table class="list categories-table"><thead><tr><th>Navn</th><th>Standardtid</th><th>Bemanding</th><th>Kræver niveauer</th><th>Bruges i</th>' +
                 (data.can_edit ? '<th></th>' : '') + '</tr></thead><tbody>';
             data.categories.forEach(function (c) {
                 h += '<tr data-id="' + c.id + '"><td><span class="cat-pill cat-' + esc(c.color) + '">' + esc(c.name) + '</span></td>' +
                     '<td>' + (c.start ? esc(c.start) + '–' + esc(c.end) : '<span class="muted">Hele dagen</span>') + '</td>' +
+                    '<td>' + staffing(c) + '</td>' +
                     '<td>' + (c.level_ids.length ? c.level_ids.map(function (id) { return '<span class="level-badge">' + esc(levelName(id)) + '</span>'; }).join(' ')
                         : '<span class="muted">Ingen – alle kan se</span>') + '</td>' +
                     '<td>' + c.polls + (c.polls === 1 ? ' afstemning' : ' afstemninger') + '</td>' +
@@ -34,6 +35,13 @@ $(function () {
             h += '</tbody></table></div>';
         }
         $app.html(h + '</section>');
+    }
+
+    function staffing(c) {
+        var p = [];
+        p.push(c.instructors_wanted != null ? c.instructors_wanted + (c.instructors_wanted === 1 ? ' instruktør' : ' instruktører') : '<span class="muted">Antal ikke angivet</span>');
+        p.push(c.trainees_max == null ? '<span class="muted">føl: ingen grænse</span>' : (c.trainees_max ? 'max ' + c.trainees_max + ' føl' : 'ingen føl'));
+        return p.join(' · ');
     }
 
     function catById(id) { return data.categories.filter(function (c) { return c.id === +id; })[0]; }
@@ -51,6 +59,10 @@ $(function () {
             '<fieldset class="field"><legend>Standardtidsrum (hvis arrangøren ikke vælger et)</legend><div class="time-range">' +
             '<input type="time" name="start" aria-label="Start"> – <input type="time" name="end" aria-label="Slut"></div>' +
             '<span class="muted small">Lad begge felter være tomme for “hele dagen”.</span></fieldset>' +
+            '<div class="field-row">' +
+            '<label class="field"><span>Ønskede instruktører</span><input type="number" name="instructors_wanted" min="1" max="99" placeholder="Ikke angivet"></label>' +
+            '<label class="field"><span>Max antal føl</span><input type="number" name="trainees_max" min="0" max="99" placeholder="Ingen grænse"></label></div>' +
+            '<span class="muted small">Antallet af instruktører er et mål, der vises på hver dato. Max antal føl er et loft: når det er nået, kan flere føl ikke svare ja. 0 = ingen føl.</span>' +
             '<fieldset class="field"><legend>Kræver instruktørniveauer</legend><div class="checks">' + levels + '</div>' +
             '<span class="muted small">En bruger skal have alle de valgte niveauer – direkte eller gennem et højere niveau, der arver dem – for at se afstemninger med kurset. Vælg derfor det laveste niveau, der kan undervise på kurset.</span></fieldset>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
@@ -58,12 +70,15 @@ $(function () {
         if (c) {
             f.name.value = c.name; f.color.value = c.color;
             f.start.value = c.start || ''; f.end.value = c.end || '';
+            f.instructors_wanted.value = c.instructors_wanted != null ? c.instructors_wanted : '';
+            f.trainees_max.value = c.trainees_max != null ? c.trainees_max : '';
             $(f).find('[name=level]').each(function () { this.checked = c.level_ids.indexOf(+this.value) >= 0; });
         }
         $(f).on('submit', function (e) {
             e.preventDefault();
             A.api('category_save', {
                 category_id: c ? c.id : 0, name: f.name.value, color: f.color.value, start: f.start.value, end: f.end.value,
+                instructors_wanted: f.instructors_wanted.value, trainees_max: f.trainees_max.value,
                 level_ids: $(f).find('[name=level]:checked').map(function () { return +this.value; }).get()
             }).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
         });

@@ -67,6 +67,8 @@ function categories_public(): array
     return array_values(array_map(fn($c) => [
         'id' => $c['id'], 'name' => $c['name'], 'color' => $c['color'],
         'start' => $c['default_start'], 'end' => $c['default_end'],
+        'instructors_wanted' => $c['instructors_wanted'] !== null ? (int)$c['instructors_wanted'] : null,
+        'trainees_max' => $c['trainees_max'] !== null ? (int)$c['trainees_max'] : null,
     ], categories_all()));
 }
 
@@ -134,6 +136,37 @@ function migrate(PDO $pdo): void
     if ($version < 5) {
         migrate_v5($pdo);
     }
+    if ($version < 6) {
+        migrate_v6($pdo);
+    }
+}
+
+/**
+ * v6: ønsket antal instruktører og max antal føl pr. kursus, føl-status på brugere
+ * og tildeling af instruktører/føl til de enkelte datoer.
+ */
+function migrate_v6(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE categories ADD COLUMN instructors_wanted INTEGER;
+        ALTER TABLE categories ADD COLUMN trainees_max INTEGER;
+        ALTER TABLE users ADD COLUMN trainee_mode TEXT;
+        ALTER TABLE users ADD COLUMN trainee_courses INTEGER;
+        ALTER TABLE users ADD COLUMN trainee_until TEXT;
+        ALTER TABLE users ADD COLUMN trainee_since TEXT;
+        CREATE TABLE IF NOT EXISTS assignments (
+            option_id   INTEGER NOT NULL REFERENCES options(id) ON DELETE CASCADE,
+            user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            as_trainee  INTEGER NOT NULL DEFAULT 0,
+            assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at  TEXT NOT NULL,
+            PRIMARY KEY (option_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_assignments_user ON assignments(user_id);
+        PRAGMA user_version = 6;
+    SQL);
+    $pdo->commit();
 }
 
 /**

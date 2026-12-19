@@ -31,7 +31,12 @@ $(function () {
                 : '<span class="muted">Ingen</span>') +
             ((data.levels_inherited || []).length ? ' <span class="muted">– inkl. arvede:</span> ' + data.levels_inherited.map(function (n) {
                 return '<span class="level-badge level-inherited">' + esc(n) + '</span>'; }).join(' ') : '') +
-            ' <span class="muted">– tildeles af en administrator.</span></p></section>';
+            ' <span class="muted">– tildeles af en administrator.</span></p>' +
+            (data.trainee ? '<p class="small"><span class="badge badge-trainee">Føl</span> ' + (data.trainee.mode === 'courses'
+                ? 'Du er føl, til du er tildelt ' + data.trainee.courses + ' kurser (' + data.trainee.done + ' indtil nu).'
+                : data.trainee.mode === 'date' ? 'Du er føl indtil ' + esc(A.fmtDate(data.trainee.until, true)) + '.'
+                    : 'Du er føl, indtil en administrator fjerner det.') + '</p>' : '') +
+            '</section>';
 
         h += '<section class="card"><h2>Skift adgangskode</h2><form class="pw-form stack narrow">' +
             '<label class="field"><span>Nuværende adgangskode</span><input type="password" name="current" autocomplete="current-password" required></label>' +

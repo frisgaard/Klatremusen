@@ -101,6 +101,76 @@ function user_inherited_level_names(int $userId): array
     return $st->fetchAll(PDO::FETCH_COLUMN);
 }
 
+/* ---------- Føl ---------- */
+
+const TRAINEE_MODES = [
+    'manual'  => 'Indtil det fjernes',
+    'courses' => 'Til et antal tildelte kurser',
+    'date'    => 'Indtil en dato',
+];
+
+/**
+ * Ophæv føl-status, der er udløbet: datoen er nået, eller brugeren har fået det valgte
+ * antal kurser tildelt som føl, siden status blev sat. Kaldes før føl-status læses.
+ */
+function expire_trainees(): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    db()->prepare("UPDATE users SET trainee_mode = NULL, trainee_courses = NULL, trainee_until = NULL, trainee_since = NULL
+        WHERE (trainee_mode = 'date' AND trainee_until <= ?)
+           OR (trainee_mode = 'courses' AND trainee_courses <= (
+                SELECT COUNT(*) FROM assignments a
+                WHERE a.user_id = users.id AND a.as_trainee = 1 AND a.created_at >= users.trainee_since))")
+        ->execute([date('Y-m-d')]);
+}
+
+/** Antal kurser brugeren er tildelt som føl i den nuværende føl-periode */
+function trainee_courses_done(int $userId, ?string $since): int
+{
+    if ($since === null) {
+        return 0;
+    }
+    $st = db()->prepare('SELECT COUNT(*) FROM assignments WHERE user_id = ? AND as_trainee = 1 AND created_at >= ?');
+    $st->execute([$userId, $since]);
+    return (int)$st->fetchColumn();
+}
+
+/** Føl-status til visning, eller null hvis brugeren ikke er føl. $row skal være en frisk users-række. */
+function trainee_info(array $row): ?array
+{
+    if (empty($row['trainee_mode'])) {
+        return null;
+    }
+    return [
+        'mode'    => $row['trainee_mode'],
+        'courses' => $row['trainee_courses'] !== null ? (int)$row['trainee_courses'] : null,
+        'until'   => $row['trainee_until'],
+        'since'   => $row['trainee_since'],
+        'done'    => trainee_courses_done((int)$row['id'], $row['trainee_since']),
+    ];
+}
+
+/** id'erne på alle brugere, der lige nu er føl */
+function trainee_user_ids(): array
+{
+    static $ids = null;
+    if ($ids === null) {
+        expire_trainees();
+        $ids = array_flip(array_map('intval',
+            db()->query('SELECT id FROM users WHERE trainee_mode IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN)));
+    }
+    return $ids;
+}
+
+function is_trainee(int $userId): bool
+{
+    return isset(trainee_user_ids()[$userId]);
+}
+
 function can_manage_poll(array $poll, ?array $u): bool
 {
     if (!$u) {

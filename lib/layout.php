@@ -19,7 +19,7 @@ function page_header(string $title, string $bodyClass = ''): void
     <meta name="csrf-token" content="<?= h(csrf_token()) ?>">
     <title><?= h($full) ?></title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
-    <link rel="stylesheet" href="assets/style.css?v=7">
+    <link rel="stylesheet" href="assets/style.css?v=8">
 </head>
 <body class="<?= h($bodyClass) ?>">
 <header class="topbar">
@@ -55,9 +55,9 @@ function page_footer(array $scripts = []): void
     <?= h(APP_NAME) ?> · find det tidspunkt der passer alle
 </footer>
 <script src="assets/vendor/jquery.min.js"></script>
-<script src="assets/common.js?v=7"></script>
+<script src="assets/common.js?v=8"></script>
 <?php foreach ($scripts as $s): ?>
-<script src="assets/<?= h($s) ?>?v=7"></script>
+<script src="assets/<?= h($s) ?>?v=8"></script>
 <?php endforeach; ?>
 </body>
 </html>

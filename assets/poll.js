@@ -54,6 +54,7 @@ $(function () {
             '</div></section>';
 
         h += renderStatus();
+        h += renderMyAssignments();
         h += '<section class="card"><div class="table-head"><h2>Svar</h2>' + renderLegend() + '</div>' +
             '<div class="grid-scroll">' + renderTable() + '</div>' + renderTableActions() + '</section>';
         h += renderComments();
@@ -96,6 +97,43 @@ $(function () {
         return '';
     }
 
+    /** "Du er tildelt: …" for den indloggede bruger */
+    function renderMyAssignments() {
+        var mine = data.options.filter(function (o) { return isAssigned(o, data.me.id); });
+        if (!mine.length) return '';
+        return '<section class="banner banner-ok"><div>📌 <strong>Du er tildelt' + (data.me.trainee ? ' som føl' : '') + ':</strong> ' +
+            mine.map(function (o) { return esc(A.optionLabel(o, data.poll.type)); }).join(' · ') + '</div></section>';
+    }
+
+    function isAssigned(o, userId) {
+        return userId != null && o.assigned.some(function (a) { return a.user_id === userId; });
+    }
+
+    /** Bemanding: ja-svar fra instruktører i forhold til det ønskede antal, og føl i forhold til max */
+    function staffing(o) {
+        if (o.instructors_wanted == null && o.trainees_max == null) return '';
+        var parts = [];
+        if (data.results_hidden) {
+            if (o.instructors_wanted != null) parts.push('<span>Ønsker ' + o.instructors_wanted + ' instr.</span>');
+            if (o.trainees_max != null) parts.push('<span>' + (o.trainees_max ? 'Max ' + o.trainees_max + ' føl' : 'Ingen føl') + '</span>');
+        } else {
+            var instr = o.yes - o.yes_trainees;
+            if (o.instructors_wanted != null) {
+                parts.push('<span class="' + (instr >= o.instructors_wanted ? 'staff-ok' : 'staff-short') + '" title="Instruktører der har svaret ja / ønsket antal">Instr. ' +
+                    instr + '/' + o.instructors_wanted + '</span>');
+            }
+            if (o.trainees_max != null) {
+                parts.push(o.trainees_max ? '<span class="' + (o.trainees_full ? 'staff-full' : '') + '" title="Føl der har svaret ja / max">Føl ' +
+                    o.yes_trainees + '/' + o.trainees_max + '</span>' : '<span class="muted">Ingen føl</span>');
+            }
+        }
+        return '<div class="staffing">' + parts.join('') + '</div>';
+    }
+
+    function traineeLocked(o) {
+        return data.me.trainee && o.trainees_full;
+    }
+
     function renderLegend() {
         return '<div class="legend"><span><i class="v v2">✓</i> Ja</span>' +
             (data.poll.allow_maybe ? '<span><i class="v v1">(✓)</i> Hvis nødvendigt</span>' : '') +
@@ -120,7 +158,8 @@ $(function () {
                     (o.category ? '<div class="pill pill-cat cat-' + esc(o.category_color) + '">' + esc(o.category_label) + '</div>' : '');
             })()
             : '<div class="oh-txt">' + esc(o.label) + '</div>';
-        return inner + (o.full ? '<div class="pill pill-full">Fuld</div>' : '');
+        return inner + staffing(o) + (o.full ? '<div class="pill pill-full">Fuld</div>' : '') +
+            (!o.full && traineeLocked(o) ? '<div class="pill pill-full">Ingen plads til føl</div>' : '');
     }
 
     function renderTable() {
@@ -148,6 +187,16 @@ $(function () {
                     (p.allow_maybe && o.maybe ? '<span class="sum-maybe"> (+' + o.maybe + ')</span>' : '') + '</td>';
             });
             h += '</tr>';
+            if (data.can_manage || data.options.some(function (o) { return o.assigned.length; })) {
+                h += '<tr class="assign-row"><th class="name-col small muted">Tildelt</th>';
+                data.options.forEach(function (o) {
+                    h += '<td class="' + colCls(o) + '">' + o.assigned.map(function (a) {
+                        return '<div class="assigned-name' + (a.trainee ? ' is-trainee' : '') + '">' + esc(a.name) + (a.trainee ? ' <span class="badge badge-trainee">føl</span>' : '') + '</div>';
+                    }).join('') +
+                        (data.can_manage ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') + '</td>';
+                });
+                h += '</tr>';
+            }
             if (data.can_manage && !p.closed) {
                 h += '<tr class="choose-row"><th class="name-col small muted">Vælg endeligt</th>';
                 data.options.forEach(function (o) {
@@ -168,26 +217,30 @@ $(function () {
         var canDelete = (mine && !p.closed) || data.can_manage;
         var h = '<tr class="' + (mine ? 'own-row' : '') + '"><th class="name-col"><span class="pname">' + esc(pt.name) + '</span>' +
             (mine ? ' <span class="badge">Dig</span>' : '') +
+            (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') +
             '<span class="row-tools">' +
             (canEdit ? '<button type="button" class="icon-btn edit-row-btn" data-pid="' + pt.id + '" title="Rediger" aria-label="Rediger svar">✏️</button>' : '') +
             (canDelete ? '<button type="button" class="icon-btn del-row-btn" data-pid="' + pt.id + '" title="Slet" aria-label="Slet svar">🗑</button>' : '') +
             '</span></th>';
         data.options.forEach(function (o) {
             var v = pt.votes[o.id] || 0;
-            h += '<td class="cell v' + v + colCls(o) + '" title="' + esc(pt.name + ': ' + TITLE[v]) + '">' + ICON[v] + '</td>';
+            var asg = isAssigned(o, pt.user_id);
+            h += '<td class="cell v' + v + colCls(o) + (asg ? ' is-assigned' : '') + '" title="' + esc(pt.name + ': ' + TITLE[v] + (asg ? ' – tildelt' : '')) + '">' + ICON[v] + '</td>';
         });
         return h + '</tr>';
     }
 
     function editRow(colCls) {
-        var h = '<tr class="edit-row"><th class="name-col"><span class="pname">' + esc(data.me.name) + '</span> <span class="badge">Dig</span></th>';
+        var h = '<tr class="edit-row"><th class="name-col"><span class="pname">' + esc(data.me.name) + '</span> <span class="badge">Dig</span>' +
+            (data.me.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') + '</th>';
         var orig = data.own ? findParticipant(data.own.id) : null;
         data.options.forEach(function (o) {
             var v = editing.votes[o.id] || 0;
             var wasYes = orig && orig.votes[o.id] === 2;
-            var locked = o.full && !wasYes && v !== 2;
+            var tLocked = traineeLocked(o) && !wasYes && v !== 2;
+            var locked = (o.full || tLocked) && !wasYes && v !== 2;
             h += '<td class="' + colCls(o).trim() + '"><button type="button" class="toggle v' + v + '" data-opt="' + o.id + '"' +
-                (locked ? ' disabled title="Ingen ledige pladser"' : ' title="' + TITLE[v] + ' – klik for at ændre"') +
+                (locked ? ' disabled title="' + (o.full ? 'Ingen ledige pladser' : 'Ingen plads til flere føl') + '"' : ' title="' + TITLE[v] + ' – klik for at ændre"') +
                 ' aria-label="' + esc(A.optionLabel(o, data.poll.type)) + ': ' + TITLE[v] + '">' + (locked ? '—' : ICON[v]) + '</button></td>';
         });
         return h + '</tr>';
@@ -270,6 +323,43 @@ $(function () {
     /* ------------------------------------------------------------ admin */
     $app.on('click', '.copy', function () { A.copy(shareUrl()); });
     $app.on('focus', '.copy-field input', function () { this.select(); });
+
+    /* Tildel instruktører og føl til en dato */
+    $app.on('click', '.assign', function () {
+        var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
+        var people = data.participants.filter(function (pt) { return pt.user_id != null; });
+        people.sort(function (a, b) { return (b.votes[o.id] || 0) - (a.votes[o.id] || 0) || a.name.localeCompare(b.name, 'da'); });
+        if (!people.length) {
+            A.modal('Tildel – ' + A.optionLabel(o, data.poll.type), '<p>Ingen har svaret endnu. Man kan kun tildele personer, der har svaret på afstemningen.</p>');
+            return;
+        }
+        var $m = A.modal('Tildel – ' + A.optionLabel(o, data.poll.type), '<form class="stack">' +
+            '<p class="muted small">Vælg de instruktører og føl, der skal undervise. Hver tildeling tæller som et kursus' +
+            ' – også for føl, der er føl til et bestemt antal kurser.</p>' +
+            '<div class="checks assign-list">' + people.map(function (pt) {
+                var v = pt.votes[o.id] || 0;
+                return '<label class="check"><input type="checkbox" name="uid" value="' + pt.user_id + '" data-trainee="' + (pt.trainee ? 1 : 0) + '"' +
+                    (isAssigned(o, pt.user_id) ? ' checked' : '') + '> <i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i> ' +
+                    esc(pt.name) + (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') + '</label>';
+            }).join('') + '</div>' +
+            '<p class="assign-count small"></p>' +
+            '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
+        var $f = $m.find('form');
+        function count() {
+            var $c = $f.find('[name=uid]:checked');
+            var nT = $c.filter('[data-trainee=1]').length, nI = $c.length - nT;
+            var tooMany = o.trainees_max != null && nT > o.trainees_max;
+            $f.find('.assign-count').html('Instruktører: <strong>' + nI + '</strong>' + (o.instructors_wanted != null ? ' af ' + o.instructors_wanted + ' ønskede' : '') +
+                ' · Føl: <strong class="' + (tooMany ? 'warn' : '') + '">' + nT + '</strong>' + (o.trainees_max != null ? ' (max ' + o.trainees_max + ')' : ''));
+            $f.find('[type=submit]').prop('disabled', tooMany);
+        }
+        $f.on('change', '[name=uid]', count); count();
+        $f.on('submit', function (e) {
+            e.preventDefault();
+            A.api('assign_set', base({ option_id: o.id, user_ids: $f.find('[name=uid]:checked').map(function () { return +this.value; }).get() }))
+                .done(function () { $m.close(); A.toast('Tildelingen er gemt', 'success'); load(); });
+        });
+    });
 
     $app.on('click', '.choose', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
