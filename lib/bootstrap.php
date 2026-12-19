@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+// Lokale indstillinger (fx Facebook-adgang), som ikke ligger i git
+if (is_file(__DIR__ . '/../config.local.php')) {
+    require_once __DIR__ . '/../config.local.php';
+}
 require_once __DIR__ . '/../config.php';
 
 date_default_timezone_set(APP_TIMEZONE);
@@ -38,10 +42,29 @@ const CATEGORY_COLORS = [
     'teal' => 'Turkis', 'red' => 'Rød', 'yellow' => 'Gul', 'gray' => 'Grå',
 ];
 
-/** Afbud senere end så mange dage før vagten skal godkendes af en administrator eller koordinator */
-if (!defined('CANCEL_NOTICE_DAYS')) {
-    define('CANCEL_NOTICE_DAYS', 7);
+/*
+ * Indstillinger med standardværdier. De kan sættes i config.local.php, fx
+ *   define('FACEBOOK_PAGE_ID', '1234567890');
+ */
+$__defaults = [
+    // Afbud mindst så mange dage før vagten tilbydes andre, der kan overtage vagten.
+    // Senere afbud skal godkendes af en administrator eller koordinator.
+    'CANCEL_NOTICE_DAYS'  => 7,
+    // Så mange dage før et event tjekkes det, om der er nok instruktører (bin/cron.php)
+    'STAFFING_ALERT_DAYS' => 4,
+    // Klubbens Facebook-side: side-id og et sideadgangstoken med tilladelsen pages_manage_posts
+    'FACEBOOK_PAGE_ID'    => '',
+    'FACEBOOK_PAGE_TOKEN' => '',
+    'FACEBOOK_GRAPH_URL'  => 'https://graph.facebook.com/v19.0',
+    // Skriv alle mails til denne fil (én JSON-linje pr. mail) – nyttigt til fejlsøgning
+    'MAIL_LOG_FILE'       => '',
+];
+foreach ($__defaults as $__k => $__v) {
+    if (!defined($__k)) {
+        define($__k, $__v);
+    }
 }
+unset($__defaults, $__k, $__v);
 
 const POLL_KINDS = [
     'suggest' => 'Forslag til datoer',
@@ -185,6 +208,34 @@ function migrate(PDO $pdo): void
     if ($version < 9) {
         migrate_v9($pdo);
     }
+    if ($version < 10) {
+        migrate_v10($pdo);
+    }
+}
+
+/**
+ * v10: alle afbud skal godkendes. Afbud i god tid tilbydes andre (offered), og den der
+ * overtager vagten gemmes (replaced_by). Kurser kan tillade hjælpere med sikringskursus,
+ * og bemandingsadvarsler 4 dage før gemmes i staffing_alerts.
+ */
+function migrate_v10(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE assignment_cancellations ADD COLUMN offered INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE assignment_cancellations ADD COLUMN replaced_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE categories ADD COLUMN helpers_allowed INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE IF NOT EXISTS staffing_alerts (
+            option_id INTEGER PRIMARY KEY REFERENCES options(id) ON DELETE CASCADE,
+            channel   TEXT NOT NULL,
+            ok        INTEGER NOT NULL DEFAULT 0,
+            missing   INTEGER NOT NULL DEFAULT 0,
+            detail    TEXT NOT NULL DEFAULT '',
+            sent_at   TEXT NOT NULL
+        );
+        PRAGMA user_version = 10;
+    SQL);
+    $pdo->commit();
 }
 
 /** v9: sene afbud skal godkendes – status pending / approved / rejected */
@@ -475,6 +526,7 @@ function migrate_v2(PDO $pdo): void
 }
 
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/shifts.php';
 
 function now(): string
 {

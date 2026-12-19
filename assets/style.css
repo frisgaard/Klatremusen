@@ -331,3 +331,7 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 .cancelled-name.is-pending { color: #92400e; white-space: normal; }
 .cancelled-name.is-rejected { color: #64748b; }
 .cancelled-name .decide { display: flex; gap: 4px; justify-content: center; margin-top: 3px; }
+
+/* Ledige vagter og bemandingsadvarsler */
+.takeovers .take-shift { margin-left: .4rem; }
+.staffing-alert { margin-top: .3rem; font-size: .78rem; color: #b42318; font-weight: 600; }

@@ -171,15 +171,6 @@ function is_trainee(int $userId): bool
     return isset(trainee_user_ids()[$userId]);
 }
 
-/** Ventende afbud til forsiden for administratorer og koordinatorer */
-function pending_cancellations(): array
-{
-    return db()->query("SELECT c.id, c.reason, c.created_at, u.name, p.id AS poll_id, p.title, o.date, o.start_time, o.end_time
-                        FROM assignment_cancellations c JOIN users u ON u.id = c.user_id
-                        JOIN options o ON o.id = c.option_id JOIN polls p ON p.id = o.poll_id
-                        WHERE c.status = 'pending' ORDER BY o.date, o.start_time")->fetchAll();
-}
-
 function can_manage_poll(array $poll, ?array $u): bool
 {
     if (!$u) {
@@ -481,6 +472,9 @@ function app_url(): string
     if (APP_URL !== '') {
         return rtrim(APP_URL, '/');
     }
+    if (PHP_SAPI === 'cli') {
+        return 'http://localhost'; // Fra cron kendes adressen ikke: sæt APP_URL
+    }
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
@@ -493,8 +487,16 @@ function app_url(): string
 
 function send_mail(string $to, string $subject, string $body): bool
 {
-    if (MAIL_FROM === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
         return false;
+    }
+    $logged = false;
+    if (MAIL_LOG_FILE !== '') {
+        $logged = (bool)@file_put_contents(MAIL_LOG_FILE, json_encode(['to' => $to, 'subject' => $subject, 'body' => $body,
+            'at' => now()], JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX);
+    }
+    if (MAIL_FROM === '') {
+        return $logged;
     }
     $headers = [
         'From: ' . MAIL_FROM,

@@ -12,7 +12,7 @@ Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
 - Kun **administratorer** kan invitere brugere og ændre andre brugeres rolle, navn og e-mail. De kan også sende links til ny adgangskode, nulstille sikkerhedsnøgler og slette brugere.
 - Man kan **ikke slette sig selv** eller ændre sin egen rolle, og **den sidste administrator** kan hverken slettes eller degraderes.
 - **Administratorer og koordinatorer skal bruge to-faktor-login:** adgangskode + **FIDO2/WebAuthn-sikkerhedsnøgle** (YubiKey, Windows Hello, Touch ID eller en passkey på telefonen). De får desuden **10 backup-koder**, som hver kun virker én gang. Første nøgle registreres ved første login. Indtil da har kontoen kun adgang til siden "Min konto".
-- **Invitationer** gælder i 7 dage og kan kun bruges én gang. Er `MAIL_FROM` sat i `config.php`, sendes de som e-mail. Ellers får administratoren et link, der kan kopieres.
+- **Invitationer** gælder i 7 dage og kan kun bruges én gang. Er `MAIL_FROM` sat (i `config.local.php`), sendes de som e-mail. Ellers får administratoren et link, der kan kopieres.
 - Når en brugers rolle eller adgangskode ændres, eller nøglerne nulstilles, bliver brugeren logget ud på alle enheder.
 - Login er beskyttet mod gætteforsøg (8 forkerte forsøg pr. konto pr. 15 minutter).
 - Afstemninger deles stadig via link, men man skal være logget ind for at se dem og stemme.
@@ -21,7 +21,7 @@ Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
 Åbn siden. Når der ikke findes nogen brugere, vises en side, hvor du opretter den første administrator. Gør det med det samme efter installationen.
 
 ### FIDO2 kræver HTTPS
-Sikkerhedsnøgler virker kun over **HTTPS** (eller på `http://localhost` under udvikling). Sæt `APP_URL` i `config.php` til den præcise offentlige adresse, fx `https://klatremusen.firma.dk`. Nøgler er bundet til domænet, så skifter du domæne, skal nøglerne registreres igen.
+Sikkerhedsnøgler virker kun over **HTTPS** (eller på `http://localhost` under udvikling). Sæt `APP_URL` i `config.local.php` til den præcise offentlige adresse, fx `https://klatremusen.firma.dk`. Nøgler er bundet til domænet, så skifter du domæne, skal nøglerne registreres igen.
 
 ### Nødadgang (kommandolinje)
 Hvis den eneste administrator har mistet både nøgle og backup-koder:
@@ -41,13 +41,20 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - **Svarfrist og tildeling af vagter** er påkrævet på alle afstemninger. Tildelingsdatoen kan ikke ligge før svarfristen, og for faste kurser senest på kursusdagen
 - **Vagtplaner** (`schedules.php`): koordinatorer og administratorer opretter vagtplaner for en måned eller et halvår. Navnet dannes af perioden (fx *Marts 2027* eller *1. halvår 2027*) og er unikt. Siden viser de tilknyttede faste kurser med svar, tildelinger og frister. En vagtplan kan kun slettes, når den ikke har kurser. Generering af færdige vagtplaner kommer senere
 - Afstemninger oprettet før typerne fandtes, beholder deres kursus pr. dato (og tekstafstemninger virker stadig)
-- **Kurser** (`categories.php`): kursuskategorierne med navn, farve, standardtidsrum og de **instruktørniveauer** kurset kræver. Koordinatorer og administratorer kan se siden, men kun administratorer kan rette
+- **Kurser** (`categories.php`): kursuskategorierne med navn, farve, standardtidsrum og de **instruktørniveauer** kurset kræver, ønsket antal instruktører, max antal føl og om **hjælpere med sikringskursus** er tilladt. Koordinatorer og administratorer kan se siden, men kun administratorer kan rette
 - **Niveauer** (`levels.php`): instruktørniveauerne. Koordinatorer kan se dem, kun administratorer kan oprette, rette og slette. Niveauerne tildeles den enkelte bruger under **Brugere → Niveauer**
 - **Hierarkiske niveauer:** hvert niveau kan **arve fra** ét andet niveau og kan så alt det niveau kan – og alt det, det selv arver, osv. Arver *Instruktør 3* fra *Instruktør 2*, som arver fra *Instruktør 1*, kan en bruger med Instruktør 3 dække kurser, der kræver et hvilket som helst af de tre. Tildel derfor kun brugerens højeste niveau, og lad kurser kræve det laveste niveau, der kan undervise på dem. Et niveau kan ikke arve fra sig selv eller sine egne underniveauer. Slettes et niveau i midten, arver dets underniveauer fra det slettede niveaus forælder
 - **Bemanding pr. kursus:** hvert kursus kan have et **ønsket antal instruktører** og et **max antal føl**. Kolonnehovedet på hver dato viser fx *Instr. 1/2* og *Føl 0/1*. Det ønskede antal instruktører er et mål – flere kan stadig svare ja. Max føl er et loft: når det er nået, kan flere føl ikke svare ja på den dato (tomt felt = ingen grænse, 0 = ingen føl)
 - **Føl:** en administrator kan under **Brugere → Føl** markere en bruger som føl – indtil det fjernes, til brugeren er tildelt et antal kurser, eller indtil en dato. Status ophæves automatisk, når antallet er nået, eller på datoen. Føl tæller ikke som instruktører, og de vises med et Føl-mærke. Føl skal stadig have de krævede instruktørniveauer for at se afstemningerne
 - **Tildeling:** arrangøren tildeler instruktører og føl til hver dato med **Tildel** under svarskemaet. Man kan tildele alle, der har svaret, og dialogen viser deres svar og hvor mange instruktører og føl, der er valgt. Hver tildeling tæller som ét kursus. Tildelte vises i rækken *Tildelt* og med blå ramme i skemaet, og den tildelte ser et banner øverst på afstemningen
-- **Afbud:** kan en tildelt instruktør eller et føl alligevel ikke, trykker vedkommende **Meld fra** i banneret øverst på afstemningen (med valgfri begrundelse). Sker det **mindst 7 dage før** vagten, fjernes tildelingen med det samme, og svaret på datoen bliver *nej*. Er der **under 7 dage** til vagten, bliver afbuddet en anmodning: personen er stadig tildelt, indtil en administrator eller koordinator **godkender** eller **afviser** det i rækken *Tildelt*. Ventende afbud vises øverst på forsiden for administratorer og koordinatorer og på vagtplansiden. Arrangøren får en mail ved afbud, og den der meldte fra får en mail, når afbuddet er behandlet (hvis `MAIL_FROM` er sat). Fjerner arrangøren selv personen fra vagten med **Tildel**, regnes et ventende afbud som godkendt. Antallet af dage kan ændres med `define('CANCEL_NOTICE_DAYS', 7);` i `config.php`. Afbud er den eneste rettelse, der laves i vagterne – datoer og tider på faste kurser rettes ikke. Et godkendt afbud trækkes fra et føls antal kurser
+- **Afbud:** kan en tildelt instruktør eller et føl alligevel ikke, trykker vedkommende **Meld fra** i banneret øverst på afstemningen (med valgfri begrundelse). **Alle afbud skal godkendes** – indtil da er personen stadig tildelt vagten. Godkendelsen kan ske på to måder:
+  - **Mindst 7 dage før vagten** tilbydes vagten automatisk alle, der kan se afstemningen, ikke allerede har vagten og ikke har svaret *nej* på datoen (også dem, der slet ikke har svaret). De får en mail og ser vagten under **Ledige vagter du kan tage** på forsiden og øverst på afstemningen. Den første, der trykker **Tag vagten**, bliver tildelt (og står med *ja*), og afbuddet er dermed godkendt. Et føl kan kun overtage en føl-plads
+  - En **administrator eller koordinator** kan altid **godkende** eller **afvise** et ventende afbud i rækken *Tildelt*. Under 7 dage før er det den eneste måde
+  - Ventende afbud vises øverst på forsiden for administratorer og koordinatorer (med *tilbudt andre*, hvis vagten er udbudt) og på vagtplansiden. Arrangøren får en mail ved afbud, og den der meldte fra får en mail, når afbuddet er godkendt, afvist eller vagten er overtaget. Fjerner arrangøren selv personen fra vagten med **Tildel**, regnes et ventende afbud som godkendt. Afbud er den eneste rettelse, der laves i vagterne – datoer og tider på faste kurser rettes ikke. Et godkendt afbud trækkes fra et føls antal kurser
+- **Bemandingstjek (kræver cron, se nedenfor):** **4 dage før** et event tjekkes, om det har nok instruktører. Et event er et fast kursus, den valgte dato i en afsluttet afstemning eller en dato med tildelte vagter. Kravet er kursets *ønskede antal instruktører* (eller 1, hvis det ikke er angivet). **Føl tæller ikke med**, for de kan ikke stå alene, og det gør tildelte med et ventende afbud heller ikke. Mangler der instruktører:
+  - er **hjælpere med sikringskursus tilladt** på kurset (sættes under *Kurser*), lægges en efterlysning på **klubbens Facebook-side**, og administratorer og koordinatorer får besked på mail. Fejler opslaget, får de teksten på mail, så den kan deles manuelt
+  - ellers får alle **administratorer og koordinatorer en advarsel pr. mail**
+  - Der sendes kun én besked pr. event. Bliver eventet fuldt bemandet igen, nulstilles det, så et nyt frafald giver en ny besked. Arrangøren kan se advarslen i rækken *Tildelt*
 - **Synlighed:** en almindelig bruger ser kun afstemninger, hvor vedkommende har **alle** de krævede niveauer for **hver** dato – direkte eller gennem arv. Andre afstemninger vises ikke på forsiden, og linket giver "ingen adgang". Kræver et kursus ingen niveauer, kan alle se det. Koordinatorer og administratorer ser altid alle afstemninger
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
@@ -68,6 +75,38 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 
 Prøv det lokalt: `php -S localhost:8000` i mappen, og åbn derefter http://localhost:8000
 
+### Indstillinger: `config.local.php`
+Ret ikke i `config.php`. Opret i stedet `config.local.php` i roden – den er ikke i git (så `git pull` overskriver den ikke) og er spærret for webben. Alt, der ikke står i den, får standardværdien:
+```php
+<?php
+const APP_URL   = 'https://klatremusen.example.dk';      // påkrævet for links i mails fra cron og for FIDO2
+const MAIL_FROM = 'klatremusen <noreply@example.dk>';    // tom = der sendes ingen mails
+
+const CANCEL_NOTICE_DAYS  = 7;   // afbud mindst så mange dage før tilbydes andre
+const STAFFING_ALERT_DAYS = 4;   // bemandingstjek så mange dage før et event
+
+// Klubbens Facebook-side (til efterlysning af hjælpere)
+const FACEBOOK_PAGE_ID    = '123456789012345';
+const FACEBOOK_PAGE_TOKEN = 'EAAG...';                   // sidens adgangstoken, aldrig i git
+
+// const MAIL_LOG_FILE = __DIR__ . '/data/mail.log';     // skriv alle mails i en logfil (fx til test)
+```
+
+### Cron (bemandingstjek)
+Bemandingstjekket køres af `bin/cron.php`, som kun kan køres fra kommandolinjen. Læg den i webserverbrugerens crontab, fx én gang i timen:
+```
+17 * * * *  php /sti/til/klatremusen/bin/cron.php >> /sti/til/klatremusen/data/cron.log 2>&1
+```
+Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker.
+
+### Facebook-siden
+Opslag laves via Facebooks Graph API (`POST /{side-id}/feed`). Du skal bruge:
+1. En Facebook-app (developers.facebook.com), hvor en administrator af klubbens side giver tilladelserne `pages_manage_posts` og `pages_read_engagement`.
+2. Sidens **side-id** og et **side-adgangstoken** (Page Access Token). Brug et langtidstoken – et kortvarigt token udløber efter få timer.
+3. Sæt `FACEBOOK_PAGE_ID` og `FACEBOOK_PAGE_TOKEN` i `config.local.php`.
+
+Er Facebook ikke sat op, eller fejler opslaget, får administratorer og koordinatorer teksten på mail i stedet.
+
 ### Adgangsspærring
 **Apache:** al spærring står i `.htaccess` i roden. Den kræver `mod_rewrite` og `AllowOverride All` for mappen. Den spærrer:
 - mapperne `data/`, `lib/` og `bin/`
@@ -84,7 +123,7 @@ location ~ /\.(?!well-known/) { deny all; }
 location ~ ^/(config(\.local)?\.php|readme\.md)$ { deny all; }
 location ~ \.(sqlite|sqlite-wal|sqlite-shm|db|bundle|log|bak|old|orig|swp|dist|sql|sh|ini|md)$ { deny all; }
 ```
-Det bedste er stadig at flytte `DB_PATH` i `config.php` uden for webroden.
+Det bedste er stadig at flytte `DB_PATH` uden for webroden (sæt den i `config.local.php`).
 
 ## Filer
 | Fil | Indhold |
@@ -96,6 +135,8 @@ Det bedste er stadig at flytte `DB_PATH` i `config.php` uden for webroden.
 | `export.php` | CSV- og ICS-eksport |
 | `lib/bootstrap.php` | Database, skema/migreringer og hjælpefunktioner |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
+| `lib/shifts.php` | Afbud, overtagelse af vagter og bemandingstjek (Facebook/mail) |
+| `bin/cron.php` | Bemandingstjekket, køres af cron |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
 | `login.php`, `accept.php`, `setup.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode, første admin |
 | `users.php` / `assets/users.js` | Brugeradministration |

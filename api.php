@@ -20,7 +20,7 @@ const ACTIONS = [
     'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
     'schedules_list' => 'staff', 'schedule_create' => 'staff', 'schedule_delete' => 'staff', 'check_conflicts' => 'staff',
-    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'cancel_takeover' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
     'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
@@ -377,12 +377,20 @@ function action_get_poll(array $in, array $user): array
     $cancelled = [];
     $staff = $manage || is_staff($user);
     $st = $db->prepare('SELECT c.id, c.option_id, c.user_id, c.reason, c.created_at, c.as_trainee, c.status, c.decided_at, u.name,
-                               d.name AS decided_by FROM assignment_cancellations c
-                        LEFT JOIN users d ON d.id = c.decided_by
+                               c.offered, d.name AS decided_by, r.name AS replaced_by FROM assignment_cancellations c
+                        LEFT JOIN users d ON d.id = c.decided_by LEFT JOIN users r ON r.id = c.replaced_by
                         JOIN options o ON o.id = c.option_id JOIN users u ON u.id = c.user_id
                         WHERE o.poll_id = ? ORDER BY c.created_at');
     $st->execute([$poll['id']]);
+    $takeovers = [];
     foreach ($st->fetchAll() as $c) {
+        // Ledige vagter, som den indloggede kan overtage
+        if ($c['status'] === 'pending' && (int)$c['offered']) {
+            $full = cancellation_row((int)$c['id']);
+            if ($full && takeover_block_reason($full, $poll, $user) === null) {
+                $takeovers[(int)$c['option_id']][] = ['id' => (int)$c['id'], 'name' => $c['name'], 'trainee' => (bool)$c['as_trainee']];
+            }
+        }
         if (!$staff && (int)$c['user_id'] !== (int)$user['id']) {
             continue;
         }
@@ -390,7 +398,18 @@ function action_get_poll(array $in, array $user): array
             'id' => (int)$c['id'], 'user_id' => (int)$c['user_id'], 'name' => $c['name'], 'reason' => $c['reason'],
             'created_at' => $c['created_at'], 'trainee' => (bool)$c['as_trainee'], 'status' => $c['status'],
             'decided_by' => $c['decided_by'], 'decided_at' => $c['decided_at'],
+            'offered' => (bool)$c['offered'], 'replaced_by' => $c['replaced_by'],
         ];
+    }
+
+    $alerts = [];
+    if ($staff) {
+        $st = $db->prepare('SELECT a.* FROM staffing_alerts a JOIN options o ON o.id = a.option_id WHERE o.poll_id = ?');
+        $st->execute([$poll['id']]);
+        foreach ($st->fetchAll() as $a) {
+            $alerts[(int)$a['option_id']] = ['channel' => $a['channel'], 'ok' => (bool)$a['ok'], 'missing' => (int)$a['missing'],
+                                             'detail' => $a['detail'], 'sent_at' => $a['sent_at']];
+        }
     }
 
     $limit = $poll['limit_per_option'] !== null ? (int)$poll['limit_per_option'] : null;
@@ -418,6 +437,8 @@ function action_get_poll(array $in, array $user): array
             'trainees_full'      => $tMax !== null && ($yesT[$oid] ?? 0) >= $tMax,
             'assigned'           => $assigned[$oid] ?? [],
             'cancellations'      => $cancelled[$oid] ?? [],
+            'takeovers'          => $takeovers[$oid] ?? [],
+            'staffing_alert'     => $alerts[$oid] ?? null,
             'past'               => $o['date'] !== null && $o['date'] < date('Y-m-d'),
         ];
     }
@@ -1003,9 +1024,10 @@ function action_assign_set(array $in, array $user): array
 }
 
 /**
- * En tildelt bruger melder fra en vagt. Sker det mindst CANCEL_NOTICE_DAYS dage før, fjernes
- * tildelingen med det samme, og svaret på datoen bliver "nej". Er det senere, oprettes en anmodning,
- * som en administrator eller koordinator skal godkende; indtil da er brugeren stadig tildelt.
+ * En tildelt bruger melder fra en vagt. Alle afbud skal godkendes, og brugeren er tildelt, indtil
+ * det sker. Er der mindst CANCEL_NOTICE_DAYS dage til, tilbydes vagten alle, der kan overtage den
+ * (den første der tager den, godkender dermed afbuddet). Ellers skal en administrator eller
+ * koordinator godkende afbuddet. Arrangøren får besked på mail.
  */
 function action_assign_cancel(array $in, array $user): array
 {
@@ -1025,47 +1047,77 @@ function action_assign_cancel(array $in, array $user): array
     $st = db()->prepare("SELECT 1 FROM assignment_cancellations WHERE option_id = ? AND user_id = ? AND status = 'pending'");
     $st->execute([$oid, $user['id']]);
     if ($st->fetchColumn()) {
-        throw new ApiError('Du har allerede bedt om at melde fra. Afbuddet venter på godkendelse.', 409);
+        throw new ApiError('Du har allerede meldt fra. Afbuddet venter på godkendelse.', 409);
     }
-    $late = $row['date'] !== null && $row['date'] < date('Y-m-d', strtotime('+' . CANCEL_NOTICE_DAYS . ' days'));
+    $offered = cancellation_in_time($row['date']);
+    db()->prepare("INSERT INTO assignment_cancellations (option_id, user_id, as_trainee, reason, created_at, status, offered)
+                   VALUES (?,?,?,?,?,'pending',?)")
+        ->execute([$oid, $user['id'], (int)$row['as_trainee'], $reason, now(), $offered ? 1 : 0]);
+    $cid = (int)db()->lastInsertId();
+    touch_poll($poll['id']);
 
+    $notified = $offered ? notify_takeover(cancellation_row($cid), $poll) : 0;
+
+    if ($poll['owner_id'] !== null && (int)$poll['owner_id'] !== (int)$user['id']) {
+        $owner = db()->prepare('SELECT email, name FROM users WHERE id = ?');
+        $owner->execute([$poll['owner_id']]);
+        if ($o = $owner->fetch()) {
+            send_mail($o['email'], 'Afbud til godkendelse: ' . $poll['title'],
+                "Hej {$o['name']}\n\n{$user['name']} vil melde fra vagten " . option_label($row, $poll['type']) . ' i "' . $poll['title'] . '".'
+                . ($reason !== '' ? "\n\nBegrundelse: $reason" : '')
+                . ($offered ? "\n\nVagten er tilbudt $notified andre. Tager en af dem vagten, er afbuddet godkendt."
+                    : "\n\nDer er under " . CANCEL_NOTICE_DAYS . ' dage til vagten, så afbuddet skal godkendes af en administrator eller koordinator.')
+                . "\n\nAfstemningen: " . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
+        }
+    }
+    return ['offered' => $offered, 'notified' => $notified];
+}
+
+/** "Tag vagten": en anden bruger overtager en vagt, der er meldt fra i god tid */
+function action_cancel_takeover(array $in, array $user): array
+{
+    $c = cancellation_row((int)($in['cancellation_id'] ?? 0));
+    if (!$c) {
+        throw new ApiError('Vagten findes ikke.', 404);
+    }
+    $poll = find_poll($c['poll_id']);
     $db = db();
     $db->beginTransaction();
     try {
-        $db->prepare('INSERT INTO assignment_cancellations (option_id, user_id, as_trainee, reason, created_at, status) VALUES (?,?,?,?,?,?)')
-           ->execute([$oid, $user['id'], (int)$row['as_trainee'], $reason, now(), $late ? 'pending' : 'approved']);
-        if (!$late) {
-            remove_assignment($poll['id'], $oid, (int)$user['id']);
+        // Læs igen i transaktionen, så kun den første kan tage vagten
+        $c = cancellation_row((int)$c['id']);
+        if ($why = takeover_block_reason($c, $poll, $user)) {
+            throw new ApiError($why, 409);
         }
+        $oid = (int)$c['option_id'];
+        remove_assignment($poll['id'], $oid, (int)$c['user_id']);
+        $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)')
+           ->execute([$oid, $user['id'], is_trainee((int)$user['id']) ? 1 : 0, $user['id'], now()]);
+        // Overtageren står som "ja" på datoen
+        $own = own_participant($poll, $user);
+        if (!$own) {
+            $db->prepare('INSERT INTO participants (poll_id, name, edit_token, created_at, updated_at, user_id) VALUES (?,?,?,?,?,?)')
+               ->execute([$poll['id'], $user['name'], '', now(), now(), $user['id']]);
+            $pid = (int)$db->lastInsertId();
+            $ins = $db->prepare('INSERT INTO votes (participant_id, option_id, value) VALUES (?,?,?)');
+            foreach (fetch_options($poll) as $o) {
+                $ins->execute([$pid, (int)$o['id'], (int)$o['id'] === $oid ? 2 : 0]);
+            }
+        } else {
+            $db->prepare('INSERT OR REPLACE INTO votes (participant_id, option_id, value) VALUES (?,?,2)')->execute([$own['id'], $oid]);
+        }
+        $db->prepare("UPDATE assignment_cancellations SET status = 'approved', replaced_by = ?, decided_by = ?, decided_at = ? WHERE id = ?")
+           ->execute([$user['id'], $user['id'], now(), $c['id']]);
         $db->commit();
     } catch (Throwable $e) {
         $db->rollBack();
         throw $e;
     }
     touch_poll($poll['id']);
-
-    if ($poll['owner_id'] !== null) {
-        $owner = db()->prepare('SELECT email, name FROM users WHERE id = ?');
-        $owner->execute([$poll['owner_id']]);
-        if (($o = $owner->fetch()) && (int)$poll['owner_id'] !== (int)$user['id']) {
-            send_mail($o['email'], ($late ? 'Afbud til godkendelse: ' : 'Afbud: ') . $poll['title'],
-                "Hej {$o['name']}\n\n{$user['name']} " . ($late ? 'vil melde fra' : 'har meldt fra') . ' vagten '
-                . option_label($row, $poll['type']) . ' i "' . $poll['title'] . '".'
-                . ($reason !== '' ? "\n\nBegrundelse: $reason" : '')
-                . ($late ? "\n\nDer er under " . CANCEL_NOTICE_DAYS . ' dage til vagten, så afbuddet skal godkendes af en administrator eller koordinator.'
-                    : '')
-                . "\n\n" . ($late ? 'Godkend eller afvis' : 'Tildel en anden') . ' her: ' . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
-        }
-    }
-    return ['pending' => $late];
-}
-
-/** Fjern en tildeling og sæt brugerens svar på datoen til "nej" */
-function remove_assignment(string $pollId, int $oid, int $userId): void
-{
-    db()->prepare('DELETE FROM assignments WHERE option_id = ? AND user_id = ?')->execute([$oid, $userId]);
-    db()->prepare('UPDATE votes SET value = 0 WHERE option_id = ? AND participant_id IN
-                  (SELECT id FROM participants WHERE poll_id = ? AND user_id = ?)')->execute([$oid, $pollId, $userId]);
+    send_mail($c['email'], 'Afbud godkendt: ' . $poll['title'],
+        "Hej {$c['user_name']}\n\n{$user['name']} har overtaget din vagt " . option_label($c, $poll['type']) . ' i "' . $poll['title']
+        . "\". Dit afbud er dermed godkendt.\n");
+    return [];
 }
 
 /** En administrator eller koordinator godkender eller afviser et sent afbud */
@@ -1608,6 +1660,7 @@ function action_categories_list(array $in, array $user): array
         'level_ids' => $c['level_ids'], 'polls' => $usage[$c['id']] ?? 0,
         'instructors_wanted' => $c['instructors_wanted'] !== null ? (int)$c['instructors_wanted'] : null,
         'trainees_max' => $c['trainees_max'] !== null ? (int)$c['trainees_max'] : null,
+        'helpers_allowed' => (bool)$c['helpers_allowed'],
     ], categories_all()));
     return ['categories' => $cats, 'levels' => all_levels(), 'colors' => CATEGORY_COLORS, 'can_edit' => is_site_admin($user)];
 }
@@ -1631,6 +1684,7 @@ function action_category_save(array $in, array $user): array
     $levels = in_level_ids($in);
     $wanted = in_small_int($in, 'instructors_wanted', 'Ønskede instruktører', 1);
     $traineesMax = in_small_int($in, 'trainees_max', 'Max antal føl', 0);
+    $helpers = in_bool($in, 'helpers_allowed') ? 1 : 0;
     $st = db()->prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?');
     $st->execute([$name, $id]);
     if ($st->fetchColumn()) {
@@ -1642,16 +1696,16 @@ function action_category_save(array $in, array $user): array
     try {
         if ($id > 0) {
             $st = $db->prepare('UPDATE categories SET name = ?, color = ?, default_start = ?, default_end = ?,
-                                instructors_wanted = ?, trainees_max = ? WHERE id = ?');
-            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $id]);
+                                instructors_wanted = ?, trainees_max = ?, helpers_allowed = ? WHERE id = ?');
+            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $id]);
             if ($st->rowCount() === 0) {
                 throw new ApiError('Kursuskategorien findes ikke.', 404);
             }
         } else {
             $pos = (int)$db->query('SELECT COALESCE(MAX(position), 0) + 1 FROM categories')->fetchColumn();
-            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, instructors_wanted, trainees_max, position, created_at)
-                          VALUES (?,?,?,?,?,?,?,?)')
-               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $pos, now()]);
+            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, instructors_wanted, trainees_max, helpers_allowed, position, created_at)
+                          VALUES (?,?,?,?,?,?,?,?,?)')
+               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $pos, now()]);
             $id = (int)$db->lastInsertId();
         }
         $db->prepare('DELETE FROM category_levels WHERE category_id = ?')->execute([$id]);

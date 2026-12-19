@@ -41,6 +41,7 @@ $(function () {
         var p = [];
         p.push(c.instructors_wanted != null ? c.instructors_wanted + (c.instructors_wanted === 1 ? ' instruktør' : ' instruktører') : '<span class="muted">Antal ikke angivet</span>');
         p.push(c.trainees_max == null ? '<span class="muted">føl: ingen grænse</span>' : (c.trainees_max ? 'max ' + c.trainees_max + ' føl' : 'ingen føl'));
+        if (c.helpers_allowed) p.push('hjælpere tilladt');
         return p.join(' · ');
     }
 
@@ -63,6 +64,8 @@ $(function () {
             '<label class="field"><span>Ønskede instruktører</span><input type="number" name="instructors_wanted" min="1" max="99" placeholder="Ikke angivet"></label>' +
             '<label class="field"><span>Max antal føl</span><input type="number" name="trainees_max" min="0" max="99" placeholder="Ingen grænse"></label></div>' +
             '<span class="muted small">Antallet af instruktører er et mål, der vises på hver dato. Max antal føl er et loft: når det er nået, kan flere føl ikke svare ja. 0 = ingen føl.</span>' +
+            '<label class="check"><input type="checkbox" name="helpers_allowed"> Hjælpere med sikringskursus tilladt</label>' +
+            '<span class="muted small">Mangler kurset instruktører få dage før, efterlyses hjælpere på klubbens Facebook-side. Ellers får administratorer og koordinatorer en advarsel på mail.</span>' +
             '<fieldset class="field"><legend>Kræver instruktørniveauer</legend><div class="checks">' + levels + '</div>' +
             '<span class="muted small">En bruger skal have alle de valgte niveauer – direkte eller gennem et højere niveau, der arver dem – for at se afstemninger med kurset. Vælg derfor det laveste niveau, der kan undervise på kurset.</span></fieldset>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
@@ -72,6 +75,7 @@ $(function () {
             f.start.value = c.start || ''; f.end.value = c.end || '';
             f.instructors_wanted.value = c.instructors_wanted != null ? c.instructors_wanted : '';
             f.trainees_max.value = c.trainees_max != null ? c.trainees_max : '';
+            f.helpers_allowed.checked = !!c.helpers_allowed;
             $(f).find('[name=level]').each(function () { this.checked = c.level_ids.indexOf(+this.value) >= 0; });
         }
         $(f).on('submit', function (e) {
@@ -79,6 +83,7 @@ $(function () {
             A.api('category_save', {
                 category_id: c ? c.id : 0, name: f.name.value, color: f.color.value, start: f.start.value, end: f.end.value,
                 instructors_wanted: f.instructors_wanted.value, trainees_max: f.trainees_max.value,
+                helpers_allowed: f.helpers_allowed.checked,
                 level_ids: $(f).find('[name=level]:checked').map(function () { return +this.value; }).get()
             }).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
         });
