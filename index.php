@@ -94,7 +94,7 @@ page_header(APP_NAME, 'page-home');
     <p class="muted small">Andre har meldt fra disse vagter. Den første, der tager vagten, får den.</p>
     <div class="table-scroll"><table class="list takeover-table"><thead><tr><th>Vagt</th><th>Afstemning</th><th>Meldt fra</th><th></th></tr></thead><tbody>
     <?php foreach ($takeovers as $c): ?>
-        <tr><td><?= h(option_label($c, $c['type'])) ?></td>
+        <tr><td><?= h(option_label($c, $c['type'])) ?><?= $c['sessions'] > 1 ? ' <span class="badge">hele kurset · ' . (int)$c['sessions'] . ' gange</span>' : '' ?></td>
             <td><a href="poll.php?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
             <td><?= h($c['user_name']) ?><?= (int)$c['as_trainee'] ? ' <span class="badge badge-trainee">føl-plads</span>' : '' ?></td>
             <td><a class="btn btn-tiny btn-primary" href="poll.php?id=<?= h($c['poll_id']) ?>">Se vagten</a></td></tr>
@@ -109,7 +109,7 @@ page_header(APP_NAME, 'page-home');
     <p class="muted small">Alle afbud skal godkendes. Afbud mindst <?= CANCEL_NOTICE_DAYS ?> dage før vagten tilbydes andre og godkendes, når en anden tager vagten. Åbn afstemningen for at godkende eller afvise.</p>
     <div class="table-scroll"><table class="list pending-table"><thead><tr><th>Vagt</th><th>Afstemning</th><th>Hvem</th><th>Begrundelse</th><th>Sendt</th></tr></thead><tbody>
     <?php foreach ($pending as $c): ?>
-        <tr><td><?= h($c['date'] . ($c['start_time'] ? ' ' . $c['start_time'] . ($c['end_time'] ? '–' . $c['end_time'] : '') : '')) ?></td>
+        <tr><td><?= h($c['date'] . ($c['start_time'] ? ' ' . $c['start_time'] . ($c['end_time'] ? '–' . $c['end_time'] : '') : '')) ?><?= $c['group'] > 1 ? ' <span class="badge">hele kurset · ' . (int)$c['group'] . ' gange</span>' : '' ?></td>
             <td><a href="poll.php?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
             <td><?= h($c['name']) ?><?= (int)$c['offered'] ? ' <span class="badge badge-pending">tilbudt andre</span>' : '' ?></td><td><?= h($c['reason'] ?: '–') ?></td>
             <td class="muted small"><?= h(substr($c['created_at'], 0, 16)) ?></td></tr>

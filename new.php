@@ -35,7 +35,7 @@ page_header('Ny afstemning', 'page-create');
                 <span class="muted small">Vælg flere mulige datoer og tidspunkter. Deltagerne svarer, hvornår de kan.</span></label>
             <label class="kind-card"><input type="radio" name="kind" value="fixed"<?= $kind === 'fixed' ? ' checked' : '' ?>>
                 <strong>📌 Fast kursus i vagtplan</strong>
-                <span class="muted small">Én dato og ét tidsrum i en vagtplan. Tidspunktet må ikke være booket i forvejen.</span></label>
+                <span class="muted small">Én dato og ét tidsrum pr. gang i en vagtplan (kursustypen bestemmer antal gange). Tidspunkterne må ikke være booket i forvejen.</span></label>
         </div>
     </div>
 
@@ -71,10 +71,10 @@ page_header('Ny afstemning', 'page-create');
     </div>
 
     <div class="step">
-        <h2><span class="step-no">3</span> <span class="kind-suggest">Datoer</span><span class="kind-fixed">Vagtplan, dato og tidsrum</span></h2>
+        <h2><span class="step-no">3</span> <span class="kind-suggest">Datoer</span><span class="kind-fixed">Vagtplan, datoer og tidsrum</span></h2>
 
         <div class="pane kind-suggest">
-            <p class="hint">Klik på de datoer, der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå uden tidspunkt.
+            <p class="hint">Klik på de datoer, der kan komme på tale. Hver dato skal have et tidsrum – eller hele dagen, hvis kursustypen ikke har et standardtidsrum.
                 <span id="suggest-default"></span> Overlapper en dato med en anden afstemning, får du en advarsel.</p>
             <div class="date-picker">
                 <div id="calendar" class="calendar"></div>
@@ -101,11 +101,10 @@ page_header('Ny afstemning', 'page-create');
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <label class="field"><span>Dato <em>*</em></span><input type="date" name="date"></label>
-                <label class="field"><span>Fra</span><input type="time" name="start"></label>
-                <label class="field"><span>Til</span><input type="time" name="end"></label>
             </div>
-            <p class="hint">Uden tidspunkt bruges kategoriens standardtidsrum – eller hele dagen. Tidspunktet må ikke overlappe andre kurser eller afstemninger.</p>
+            <p class="hint" id="fixed-info"></p>
+            <div id="fixed-sessions" class="fixed-sessions"></div>
+            <p class="hint">Hver gang skal have et tidsrum (forudfyldt med kursustypens standard) – eller hele dagen, hvis kursustypen ikke har et standardtidsrum. Tidspunkterne må ikke overlappe andre kurser eller afstemninger.</p>
             <div id="fixed-conflicts"></div>
             <?php endif; ?>
         </div>

@@ -276,17 +276,12 @@ function normalize_options(string $type, $raw, array $existing = []): array
             if (($s !== '' && !valid_time($s)) || ($e !== '' && !valid_time($e))) {
                 throw new ApiError('Ugyldigt tidspunkt (brug TT:MM)', 422);
             }
-            if ($e !== '' && $s === '') {
-                throw new ApiError('Et sluttidspunkt kræver et starttidspunkt', 422);
-            }
             if ($s !== '' && $e !== '' && $e <= $s) {
-                throw new ApiError("Sluttidspunktet skal være efter starttidspunktet ($s–$e)", 422);
+                throw new ApiError("Sluttidspunktet skal være efter starttidspunktet ({$s}–{$e})", 422);
             }
             $cat = in_category($o);
-            if ($s === '') {
-                // Intet tidspunkt valgt: brug holdets standardtidsrum (ellers hele dagen)
-                [$s, $e] = array_map('strval', category_default_times($cat));
-            }
+            // Tidsrum eller hele dagen (kun kursustyper uden standard); uden noget bruges standarden
+            [$s, $e] = array_map('strval', course_times($cat, $s, $e, !empty($o['all_day']) && $o['all_day'] !== 'false'));
             $k = $d . '|' . $s . '|' . $e . '|' . $cat;
             if (isset($seen[$k])) {
                 continue;
@@ -439,8 +434,10 @@ function action_get_poll(array $in, array $user): array
         // Ledige vagter, som den indloggede kan overtage
         if ($c['status'] === 'pending' && (int)$c['offered']) {
             $full = cancellation_row((int)$c['id']);
-            if ($full && takeover_block_reason($full, $poll, $user) === null) {
-                $takeovers[(int)$c['option_id']][] = ['id' => (int)$c['id'], 'name' => $c['name'], 'trainee' => (bool)$c['as_trainee']];
+            // Afbud fra hele kurset (samme instruktør) tilbydes samlet ved første gang
+            if ($full && cancellation_is_leader($full, $poll) && takeover_block_reason($full, $poll, $user) === null) {
+                $takeovers[(int)$c['option_id']][] = ['id' => (int)$c['id'], 'name' => $c['name'], 'trainee' => (bool)$c['as_trainee'],
+                                                      'sessions' => count(cancellation_group($full, $poll))];
             }
         }
         if (!$staff && (int)$c['user_id'] !== (int)$user['id']) {
@@ -547,6 +544,8 @@ function action_get_poll(array $in, array $user): array
             'category_color'   => category_color($poll['category_id']),
             'schedule'         => $schedule,
             'assign_date'      => $poll['assign_date'],
+            'sessions'         => (int)$poll['sessions'],
+            'same_instructor'  => same_instructor_poll($poll),
             'published_at'     => $poll['published_at'],
             'published_by'     => user_name_by_id($poll['published_by'] !== null ? (int)$poll['published_by'] : null),
             'allow_maybe'      => (bool)$poll['allow_maybe'],
@@ -598,6 +597,9 @@ function action_create_poll(array $in, array $user): array
 
     $scheduleId = null;
     $warnings = [];
+    $catRow = categories_all()[$cat];
+    $sessions = 1;
+    $sameInstructor = 0;
     if ($kind === 'suggest') {
         $raw = is_array($in['options'] ?? null) ? $in['options'] : [];
         $options = normalize_options('date', array_map(fn($o) => (is_array($o) ? $o : []) + ['category' => $cat], $raw));
@@ -608,18 +610,39 @@ function action_create_poll(array $in, array $user): array
     } else {
         $schedule = find_schedule((int)($in['schedule_id'] ?? 0));
         $scheduleId = (int)$schedule['id'];
-        $options = normalize_options('date', [[
-            'date' => $in['date'] ?? '', 'start' => $in['start'] ?? '', 'end' => $in['end'] ?? '', 'category' => $cat,
-        ]]);
-        $date = $options[0]['date'];
-        if ($date < $schedule['start_date'] || $date > $schedule['end_date']) {
-            throw new ApiError('Datoen ligger uden for vagtplanen ' . $schedule['name'] . '.', 422);
+        // Kursustypen bestemmer, hvor mange gange kurset holdes – én dato og ét tidsrum pr. gang
+        $sessions = max(1, (int)$catRow['sessions']);
+        $sameInstructor = $sessions > 1 && (int)$catRow['same_instructor'] === 1 ? 1 : 0;
+        $raw = is_array($in['sessions'] ?? null) ? array_values($in['sessions'])
+            : [['date' => $in['date'] ?? '', 'start' => $in['start'] ?? '', 'end' => $in['end'] ?? '', 'all_day' => $in['all_day'] ?? '']];
+        if (count($raw) !== $sessions) {
+            throw new ApiError($catRow['name'] . ' holdes over ' . $sessions . ($sessions === 1 ? ' gang' : ' gange') . '. Angiv en dato for hver gang.', 422);
         }
-        if ($date < date('Y-m-d')) {
-            throw new ApiError('Datoen er overstået.', 422);
+        $options = [];
+        foreach ($raw as $i => $r) {
+            $r = is_array($r) ? $r : [];
+            try {
+                $o = normalize_options('date', [['category' => $cat] + $r]);
+            } catch (ApiError $e) {
+                throw new ApiError(($sessions > 1 ? 'Gang ' . ($i + 1) . ': ' : '') . $e->getMessage(), $e->getCode());
+            }
+            $options[] = $o[0];
         }
-        if ($settings['assign_date'] > $date) {
-            throw new ApiError('Vagterne skal tildeles senest på kursusdagen.', 422);
+        $dates = array_column($options, 'date');
+        if (count(array_unique($dates)) !== count($dates)) {
+            throw new ApiError('Gangene skal ligge på forskellige datoer.', 422);
+        }
+        usort($options, fn($a, $b) => strcmp($a['date'], $b['date']));
+        foreach ($options as $o) {
+            if ($o['date'] < $schedule['start_date'] || $o['date'] > $schedule['end_date']) {
+                throw new ApiError('Datoen ' . $o['date'] . ' ligger uden for vagtplanen ' . $schedule['name'] . '.', 422);
+            }
+            if ($o['date'] < date('Y-m-d')) {
+                throw new ApiError('Datoen ' . $o['date'] . ' er overstået.', 422);
+            }
+        }
+        if ($settings['assign_date'] > $options[0]['date']) {
+            throw new ApiError('Vagterne skal tildeles senest på ' . ($sessions > 1 ? 'første kursusdag.' : 'kursusdagen.'), 422);
         }
     }
 
@@ -635,11 +658,12 @@ function action_create_poll(array $in, array $user): array
         $ts = now();
         $db->prepare('INSERT INTO polls (id, admin_key, title, description, location, author_name, type,
                       allow_maybe, hide_results, limit_per_option, deadline, created_at, updated_at, owner_id,
-                      kind, category_id, schedule_id, assign_date)
-                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                      kind, category_id, schedule_id, assign_date, sessions, same_instructor)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
            ->execute([$id, bin2hex(random_bytes(16)), $title, $description, $location, $author ?: $user['name'], 'date',
                       $settings['allow_maybe'], $settings['hide_results'], $settings['limit_per_option'],
-                      $settings['deadline'], $ts, $ts, $user['id'], $kind, $cat, $scheduleId, $settings['assign_date']]);
+                      $settings['deadline'], $ts, $ts, $user['id'], $kind, $cat, $scheduleId, $settings['assign_date'],
+                      $sessions, $sameInstructor]);
         insert_options($id, $options);
         $db->commit();
     } catch (Throwable $e) {
@@ -733,8 +757,12 @@ function action_check_conflicts(array $in, array $user): array
             $items[] = ['date' => '', 'start' => null, 'end' => null];
             continue;
         }
-        if ($sT === '') {
-            [$sT, $eT] = array_map('strval', category_default_times($cat));
+        if ($sT === '' && $eT === '') {
+            $allDay = !empty($o['all_day']) && $o['all_day'] !== 'false';
+            [$sT, $eT] = $allDay ? ['', ''] : array_map('strval', category_default_times($cat));
+        } elseif ($sT === '' || $eT === '') {
+            $items[] = ['date' => '', 'start' => null, 'end' => null];   // ufuldstændigt tidsrum
+            continue;
         }
         $items[] = ['date' => $d, 'start' => $sT ?: null, 'end' => $eT ?: null];
     }
@@ -750,15 +778,18 @@ function action_schedules_list(array $in, array $user): array
                               ORDER BY s.start_date, s.period_type DESC, s.name')->fetchAll();
     $courses = [];
     $rows = db()->query("SELECT p.id, p.title, p.schedule_id, p.closed, p.deadline, p.assign_date, p.published_at, o.id AS option_id,
-                o.date, o.start_time, o.end_time, p.category_id,
+                o.date, o.start_time, o.end_time, p.category_id, p.sessions,
                 (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers,
                 (SELECT COUNT(*) FROM assignments a WHERE a.option_id = o.id) AS assigned,
                 (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'approved') AS cancellations,
                 (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'pending') AS pending
             FROM polls p JOIN options o ON o.poll_id = p.id
             WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time")->fetchAll();
+    $gang = [];
     foreach ($rows as $r) {
+        $gang[$r['id']] = ($gang[$r['id']] ?? 0) + 1;   // rækkerne er sorteret efter dato
         $courses[(int)$r['schedule_id']][] = [
+            'session' => $gang[$r['id']], 'sessions' => (int)$r['sessions'],
             'poll_id' => $r['id'], 'title' => $r['title'], 'date' => $r['date'], 'start' => $r['start_time'], 'end' => $r['end_time'],
             'category' => category_label($r['category_id']), 'color' => category_color($r['category_id']),
             'answers' => (int)$r['answers'], 'assigned' => (int)$r['assigned'], 'closed' => (bool)$r['closed'],
@@ -850,9 +881,9 @@ function action_update_poll(array $in, array $user): array
     $author = in_str($in, 'author_name', 80, 'Arrangør');
     $s = parse_settings($in);
     if ($poll['kind'] === 'fixed') {
-        $date = fetch_options($poll)[0]['date'] ?? null;
+        $date = fetch_options($poll)[0]['date'] ?? null;   // sorteret efter dato: første gang
         if ($date !== null && $s['assign_date'] > $date) {
-            throw new ApiError('Vagterne skal tildeles senest på kursusdagen.', 422);
+            throw new ApiError('Vagterne skal tildeles senest på ' . ((int)$poll['sessions'] > 1 ? 'første kursusdag.' : 'kursusdagen.'), 422);
         }
     }
     // Forslag til datoer: kategorien gælder hele afstemningen og kan skiftes her
@@ -886,7 +917,7 @@ function action_add_options(array $in, array $user): array
     $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     if ($poll['kind'] === 'fixed') {
-        throw new ApiError('Et fast kursus har kun én dato.', 409);
+        throw new ApiError('Et fast kursus har faste datoer, som ikke kan ændres.', 409);
     }
     $existing = fetch_options($poll);
     $raw = $in['options'] ?? null;
@@ -1127,7 +1158,8 @@ function action_assign_set(array $in, array $user): array
     }
     $oid = (int)($in['option_id'] ?? 0);
     $opt = null;
-    foreach (fetch_options($poll) as $o) {
+    $all = fetch_options($poll);
+    foreach ($all as $o) {
         if ((int)$o['id'] === $oid) {
             $opt = $o;
         }
@@ -1135,6 +1167,8 @@ function action_assign_set(array $in, array $user): array
     if (!$opt) {
         throw new ApiError('Muligheden findes ikke.', 404);
     }
+    // Samme instruktør på alle gange: tildelingen gælder hele kurset
+    $targets = same_instructor_poll($poll) ? $all : [$opt];
     $st = db()->prepare('SELECT user_id FROM participants WHERE poll_id = ? AND user_id IS NOT NULL');
     $st->execute([$poll['id']]);
     $allowed = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
@@ -1150,30 +1184,56 @@ function action_assign_set(array $in, array $user): array
 
     $trainees = trainee_user_ids();
     $nT = count(array_filter($ids, fn($id) => isset($trainees[$id])));
-    $max = option_targets($opt)['trainees_max'];
-    if ($max !== null && $nT > $max) {
-        throw new ApiError('Der må højst være ' . $max . ' føl på dette kursus.', 422);
+    foreach ($targets as $t) {
+        $max = option_targets($t)['trainees_max'];
+        if ($max !== null && $nT > $max) {
+            throw new ApiError('Der må højst være ' . $max . ' føl på ' . (count($targets) > 1 ? option_label($t, $poll['type']) : 'dette kursus') . '.', 422);
+        }
+    }
+    if (count($targets) > 1) {
+        // Nye på kurset skal have svaret ja (eller måske) til alle gangene
+        $st = db()->prepare('SELECT a.user_id FROM assignments a JOIN options o ON o.id = a.option_id WHERE o.poll_id = ?');
+        $st->execute([$poll['id']]);
+        $already = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
+        $vote = db()->prepare('SELECT v.value FROM votes v JOIN participants p ON p.id = v.participant_id
+                               WHERE v.option_id = ? AND p.poll_id = ? AND p.user_id = ?');
+        foreach ($ids as $uid) {
+            if (isset($already[$uid])) {
+                continue;
+            }
+            foreach ($targets as $t) {
+                $vote->execute([$t['id'], $poll['id'], $uid]);
+                $v = $vote->fetchColumn();
+                if ($v === false || (int)$v === 0) {
+                    throw new ApiError(user_name_by_id($uid) . ' har ikke sagt ja til alle gangene (' . option_label($t, $poll['type'])
+                        . '). Kurset skal have samme instruktør på alle gange.', 422);
+                }
+            }
+        }
     }
 
     $db = db();
     $db->beginTransaction();
     try {
-        $st = $db->prepare('SELECT user_id FROM assignments WHERE option_id = ?');
-        $st->execute([$oid]);
-        $before = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
-        $del = $db->prepare('DELETE FROM assignments WHERE option_id = ? AND user_id = ?');
-        $resolve = $db->prepare("UPDATE assignment_cancellations SET status = 'approved', decided_by = ?, decided_at = ?
-                                 WHERE option_id = ? AND user_id = ? AND status = 'pending'");
-        foreach (array_diff($before, $ids) as $uid) {
-            $del->execute([$oid, $uid]);
-            $resolve->execute([$user['id'], now(), $oid, $uid]);
-        }
-        $ins = $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)');
-        foreach (array_diff($ids, $before) as $uid) {
-            $ins->execute([$oid, $uid, isset($trainees[$uid]) ? 1 : 0, $user['id'], now()]);
-        }
-        if (array_diff($before, $ids) || array_diff($ids, $before)) {
-            reset_solo_approval($oid);
+        foreach ($targets as $t) {
+            $oid = (int)$t['id'];
+            $st = $db->prepare('SELECT user_id FROM assignments WHERE option_id = ?');
+            $st->execute([$oid]);
+            $before = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+            $del = $db->prepare('DELETE FROM assignments WHERE option_id = ? AND user_id = ?');
+            $resolve = $db->prepare("UPDATE assignment_cancellations SET status = 'approved', decided_by = ?, decided_at = ?
+                                     WHERE option_id = ? AND user_id = ? AND status = 'pending'");
+            foreach (array_diff($before, $ids) as $uid) {
+                $del->execute([$oid, $uid]);
+                $resolve->execute([$user['id'], now(), $oid, $uid]);
+            }
+            $ins = $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)');
+            foreach (array_diff($ids, $before) as $uid) {
+                $ins->execute([$oid, $uid, isset($trainees[$uid]) ? 1 : 0, $user['id'], now()]);
+            }
+            if (array_diff($before, $ids) || array_diff($ids, $before)) {
+                reset_solo_approval($oid);
+            }
         }
         $db->commit();
     } catch (Throwable $e) {
@@ -1210,11 +1270,28 @@ function action_assign_cancel(array $in, array $user): array
     if ($st->fetchColumn()) {
         throw new ApiError('Du har allerede meldt fra. Afbuddet venter på godkendelse.', 409);
     }
-    $offered = cancellation_in_time($row['date']);
-    db()->prepare("INSERT INTO assignment_cancellations (option_id, user_id, as_trainee, reason, created_at, status, offered)
-                   VALUES (?,?,?,?,?,'pending',?)")
-        ->execute([$oid, $user['id'], (int)$row['as_trainee'], $reason, now(), $offered ? 1 : 0]);
-    $cid = (int)db()->lastInsertId();
+    // Samme instruktør på alle gange: man melder fra alle kommende gange på én gang
+    $rows = [$row];
+    if (same_instructor_poll($poll)) {
+        $st = db()->prepare("SELECT a.as_trainee, o.* FROM assignments a JOIN options o ON o.id = a.option_id
+                             WHERE o.poll_id = ? AND a.user_id = ? AND (o.date IS NULL OR o.date >= ?)
+                               AND NOT EXISTS (SELECT 1 FROM assignment_cancellations c WHERE c.option_id = o.id
+                                               AND c.user_id = a.user_id AND c.status = 'pending')
+                             ORDER BY o.date, o.start_time");
+        $st->execute([$poll['id'], $user['id'], date('Y-m-d')]);
+        $rows = $st->fetchAll();
+    }
+    $offered = cancellation_in_time($rows[0]['date']);
+    $ins = db()->prepare("INSERT INTO assignment_cancellations (option_id, user_id, as_trainee, reason, created_at, status, offered)
+                   VALUES (?,?,?,?,?,'pending',?)");
+    $cid = 0;
+    foreach ($rows as $r) {
+        $ins->execute([(int)$r['id'], $user['id'], (int)$r['as_trainee'], $reason, now(), $offered ? 1 : 0]);
+        $cid = $cid ?: (int)db()->lastInsertId();
+    }
+    $what = count($rows) > 1
+        ? 'hele kurset (' . count($rows) . ' gange: ' . implode(', ', array_map(fn($r) => option_label($r, $poll['type']), $rows)) . ')'
+        : 'vagten ' . option_label($row, $poll['type']);
     touch_poll($poll['id']);
 
     $notified = $offered ? notify_takeover(cancellation_row($cid), $poll) : 0;
@@ -1224,14 +1301,14 @@ function action_assign_cancel(array $in, array $user): array
         $owner->execute([$poll['owner_id']]);
         if ($o = $owner->fetch()) {
             send_mail($o['email'], 'Afbud til godkendelse: ' . $poll['title'],
-                "Hej {$o['name']}\n\n{$user['name']} vil melde fra vagten " . option_label($row, $poll['type']) . ' i "' . $poll['title'] . '".'
+                "Hej {$o['name']}\n\n{$user['name']} vil melde fra $what" . ' i "' . $poll['title'] . '".'
                 . ($reason !== '' ? "\n\nBegrundelse: $reason" : '')
                 . ($offered ? "\n\nVagten er tilbudt $notified andre. Tager en af dem vagten, er afbuddet godkendt."
                     : "\n\nDer er under " . CANCEL_NOTICE_DAYS . ' dage til vagten, så afbuddet skal godkendes af en administrator eller koordinator.')
                 . "\n\nAfstemningen: " . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
         }
     }
-    return ['offered' => $offered, 'notified' => $notified];
+    return ['offered' => $offered, 'notified' => $notified, 'sessions' => count($rows)];
 }
 
 /** "Tag vagten": en anden bruger overtager en vagt, der er meldt fra i god tid */
@@ -1250,11 +1327,9 @@ function action_cancel_takeover(array $in, array $user): array
         if ($why = takeover_block_reason($c, $poll, $user)) {
             throw new ApiError($why, 409);
         }
-        $oid = (int)$c['option_id'];
-        remove_assignment($poll['id'], $oid, (int)$c['user_id']);
-        $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)')
-           ->execute([$oid, $user['id'], is_trainee((int)$user['id']) ? 1 : 0, $user['id'], now()]);
-        // Overtageren står som "ja" på datoen
+        // Afbud fra hele kurset (samme instruktør) overtages samlet
+        $group = cancellation_group($c, $poll);
+        $oids = array_map(fn($g) => (int)$g['option_id'], $group);
         $own = own_participant($poll, $user);
         if (!$own) {
             $db->prepare('INSERT INTO participants (poll_id, name, edit_token, created_at, updated_at, user_id) VALUES (?,?,?,?,?,?)')
@@ -1262,13 +1337,20 @@ function action_cancel_takeover(array $in, array $user): array
             $pid = (int)$db->lastInsertId();
             $ins = $db->prepare('INSERT INTO votes (participant_id, option_id, value) VALUES (?,?,?)');
             foreach (fetch_options($poll) as $o) {
-                $ins->execute([$pid, (int)$o['id'], (int)$o['id'] === $oid ? 2 : 0]);
+                $ins->execute([$pid, (int)$o['id'], in_array((int)$o['id'], $oids, true) ? 2 : 0]);
             }
-        } else {
-            $db->prepare('INSERT OR REPLACE INTO votes (participant_id, option_id, value) VALUES (?,?,2)')->execute([$own['id'], $oid]);
+            $own = ['id' => $pid];
         }
-        $db->prepare("UPDATE assignment_cancellations SET status = 'approved', replaced_by = ?, decided_by = ?, decided_at = ? WHERE id = ?")
-           ->execute([$user['id'], $user['id'], now(), $c['id']]);
+        foreach ($group as $g) {
+            $oid = (int)$g['option_id'];
+            remove_assignment($poll['id'], $oid, (int)$g['user_id']);
+            $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)')
+               ->execute([$oid, $user['id'], is_trainee((int)$user['id']) ? 1 : 0, $user['id'], now()]);
+            // Overtageren står som "ja" på datoen
+            $db->prepare('INSERT OR REPLACE INTO votes (participant_id, option_id, value) VALUES (?,?,2)')->execute([$own['id'], $oid]);
+            $db->prepare("UPDATE assignment_cancellations SET status = 'approved', replaced_by = ?, decided_by = ?, decided_at = ? WHERE id = ?")
+               ->execute([$user['id'], $user['id'], now(), $g['id']]);
+        }
         $db->commit();
     } catch (Throwable $e) {
         $db->rollBack();
@@ -1276,7 +1358,7 @@ function action_cancel_takeover(array $in, array $user): array
     }
     touch_poll($poll['id']);
     send_mail($c['email'], 'Afbud godkendt: ' . $poll['title'],
-        "Hej {$c['user_name']}\n\n{$user['name']} har overtaget din vagt " . option_label($c, $poll['type']) . ' i "' . $poll['title']
+        "Hej {$c['user_name']}\n\n{$user['name']} har overtaget " . (count($group) > 1 ? 'dine ' . count($group) . ' gange på kurset' : 'din vagt ' . option_label($c, $poll['type'])) . ' i "' . $poll['title']
         . "\". Dit afbud er dermed godkendt.\n");
     return [];
 }
@@ -1297,13 +1379,16 @@ function action_cancel_decide(array $in, array $user): array
     }
     $poll = find_poll($c['poll_id']);
     $approve = in_bool($in, 'approve');
+    $group = cancellation_group($c, $poll);   // hele kurset ved samme instruktør på alle gange
     $db = db();
     $db->beginTransaction();
     try {
-        $db->prepare('UPDATE assignment_cancellations SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?')
-           ->execute([$approve ? 'approved' : 'rejected', $user['id'], now(), $c['id']]);
-        if ($approve) {
-            remove_assignment($poll['id'], (int)$c['option_id'], (int)$c['user_id']);
+        foreach ($group as $g) {
+            $db->prepare('UPDATE assignment_cancellations SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?')
+               ->execute([$approve ? 'approved' : 'rejected', $user['id'], now(), $g['id']]);
+            if ($approve) {
+                remove_assignment($poll['id'], (int)$g['option_id'], (int)$g['user_id']);
+            }
         }
         $db->commit();
     } catch (Throwable $e) {
@@ -1312,7 +1397,7 @@ function action_cancel_decide(array $in, array $user): array
     }
     touch_poll($poll['id']);
     send_mail($c['email'], ($approve ? 'Afbud godkendt: ' : 'Afbud afvist: ') . $poll['title'],
-        "Hej {$c['user_name']}\n\nDit afbud til vagten " . option_label($c, $poll['type']) . ' i "' . $poll['title'] . '" er '
+        "Hej {$c['user_name']}\n\nDit afbud til " . (count($group) > 1 ? 'hele kurset (' . count($group) . ' gange)' : 'vagten ' . option_label($c, $poll['type'])) . ' i "' . $poll['title'] . '" er '
         . ($approve ? 'godkendt. Du er ikke længere tildelt vagten.' : 'afvist. Du er stadig tildelt vagten.')
         . "\n\n" . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
     return [];
@@ -1836,6 +1921,8 @@ function action_categories_list(array $in, array $user): array
         'instructors_wanted' => $c['instructors_wanted'] !== null ? (int)$c['instructors_wanted'] : null,
         'trainees_max' => $c['trainees_max'] !== null ? (int)$c['trainees_max'] : null,
         'helpers_allowed' => (bool)$c['helpers_allowed'],
+        'min_hours' => $c['min_hours'] !== null ? (float)$c['min_hours'] : null,
+        'sessions' => (int)$c['sessions'], 'same_instructor' => (bool)$c['same_instructor'],
     ], categories_all()));
     return ['categories' => $cats, 'levels' => all_levels(), 'colors' => CATEGORY_COLORS, 'can_edit' => is_site_admin($user)];
 }
@@ -1866,6 +1953,32 @@ function action_category_save(array $in, array $user): array
     $wanted = in_small_int($in, 'instructors_wanted', 'Ønskede instruktører', 1);
     $traineesMax = in_small_int($in, 'trainees_max', 'Max antal føl', 1);
     $helpers = in_bool($in, 'helpers_allowed') ? 1 : 0;
+    // Minimum varighed i hele og halve timer (tom = intet minimum)
+    $minHours = null;
+    $mh = str_replace(',', '.', trim((string)($in['min_hours'] ?? '')));
+    if ($mh !== '') {
+        $f = is_numeric($mh) ? (float)$mh : -1.0;
+        if ($f < 0.5 || $f > 24 || fmod($f * 2, 1.0) != 0.0) {
+            throw new ApiError('Minimum varighed skal være i hele eller halve timer mellem 0,5 og 24.', 422);
+        }
+        $minHours = $f;
+    }
+    if ($minHours !== null && $start !== '') {
+        $len = (strtotime("2000-01-01 $end") - strtotime("2000-01-01 $start")) / 3600;
+        if ($len + 1e-9 < $minHours) {
+            throw new ApiError("Standardtidsrummet {$start}–{$end} er kortere end minimum varigheden (" . hours_text($minHours) . ').', 422);
+        }
+    }
+    // Holdes over flere gange (2–20), evt. med samme instruktør på alle gange
+    $sessions = 1;
+    $same = 0;
+    if (in_bool($in, 'multi_session')) {
+        $sessions = filter_var($in['sessions'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 2, 'max_range' => 20]]);
+        if ($sessions === false) {
+            throw new ApiError('Antal gange skal være et helt tal mellem 2 og 20.', 422);
+        }
+        $same = in_bool($in, 'same_instructor') ? 1 : 0;
+    }
     $st = db()->prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?');
     $st->execute([$name, $id]);
     if ($st->fetchColumn()) {
@@ -1877,16 +1990,17 @@ function action_category_save(array $in, array $user): array
     try {
         if ($id > 0) {
             $st = $db->prepare('UPDATE categories SET name = ?, color = ?, default_start = ?, default_end = ?,
-                                instructors_wanted = ?, trainees_max = ?, helpers_allowed = ? WHERE id = ?');
-            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $id]);
+                                instructors_wanted = ?, trainees_max = ?, helpers_allowed = ?,
+                                min_hours = ?, sessions = ?, same_instructor = ? WHERE id = ?');
+            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $minHours, $sessions, $same, $id]);
             if ($st->rowCount() === 0) {
                 throw new ApiError('Kursuskategorien findes ikke.', 404);
             }
         } else {
             $pos = (int)$db->query('SELECT COALESCE(MAX(position), 0) + 1 FROM categories')->fetchColumn();
-            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, instructors_wanted, trainees_max, helpers_allowed, position, created_at)
-                          VALUES (?,?,?,?,?,?,?,?,?)')
-               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $pos, now()]);
+            $db->prepare('INSERT INTO categories (name, color, default_start, default_end, instructors_wanted, trainees_max, helpers_allowed,
+                          min_hours, sessions, same_instructor, position, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $minHours, $sessions, $same, $pos, now()]);
             $id = (int)$db->lastInsertId();
         }
         $db->prepare('DELETE FROM category_levels WHERE category_id = ?')->execute([$id]);

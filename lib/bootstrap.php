@@ -129,7 +129,46 @@ function categories_public(): array
         'start' => $c['default_start'], 'end' => $c['default_end'],
         'instructors_wanted' => $c['instructors_wanted'] !== null ? (int)$c['instructors_wanted'] : null,
         'trainees_max' => $c['trainees_max'] !== null ? (int)$c['trainees_max'] : null,
+        'min_hours' => $c['min_hours'] !== null ? (float)$c['min_hours'] : null,
+        'sessions' => (int)$c['sessions'], 'same_instructor' => (bool)$c['same_instructor'],
     ], categories_all()));
+}
+
+/** Timer på dansk: 2 -> "2 timer", 2.5 -> "2,5 timer", 1 -> "1 time" */
+function hours_text(float $h): string
+{
+    $n = rtrim(rtrim(number_format($h, 1, ',', ''), '0'), ',');
+    return $n . ($h == 1.0 ? ' time' : ' timer');
+}
+
+/**
+ * Tjek et kursus' tidsrum mod kursustypen: hele dagen kan kun vælges for kursustyper uden
+ * standardtidsrum, et tidsrum skal have både start og slut, og det skal vare mindst kursustypens
+ * minimum. Returnerer [start, slut] (null, null = hele dagen).
+ */
+function course_times(?int $catId, string $s, string $e, bool $allDay): array
+{
+    $cat = $catId !== null ? (categories_all()[$catId] ?? null) : null;
+    if (($s === '') !== ($e === '')) {
+        throw new ApiError('Angiv både start- og sluttidspunkt' . ($cat ? ' – eller vælg hele dagen' : '') . '.', 422);
+    }
+    if ($s === '') {
+        if ($cat && $cat['default_start']) {
+            if ($allDay) {
+                throw new ApiError($cat['name'] . ' har et standardtidsrum, så kurset skal have et tidsrum. Hele dagen kan kun vælges for kursustyper uden standardtidsrum.', 422);
+            }
+            return [$cat['default_start'], $cat['default_end']];   // forudfyldt med standarden
+        }
+        return [null, null];   // hele dagen
+    }
+    if ($cat && $cat['min_hours'] !== null) {
+        $min = (float)$cat['min_hours'];
+        $len = (strtotime("2000-01-01 $e") - strtotime("2000-01-01 $s")) / 3600;
+        if ($len + 1e-9 < $min) {
+            throw new ApiError($cat['name'] . ' skal vare mindst ' . hours_text($min) . " ({$s}–{$e} er " . hours_text($len) . ').', 422);
+        }
+    }
+    return [$s, $e];
 }
 
 function category_label($id): string
@@ -241,6 +280,28 @@ function migrate(PDO $pdo): void
     if ($version < 14) {
         migrate_v14($pdo);
     }
+    if ($version < 15) {
+        migrate_v15($pdo);
+    }
+}
+
+/**
+ * v15: kursustyper får minimum varighed (timer, i halve timer), og kan holdes over flere gange
+ * – evt. med krav om samme instruktør på alle gange. Et fast kursus husker antal gange og kravet,
+ * som de var, da kurset blev oprettet.
+ */
+function migrate_v15(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE categories ADD COLUMN min_hours REAL;
+        ALTER TABLE categories ADD COLUMN sessions INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE categories ADD COLUMN same_instructor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE polls ADD COLUMN sessions INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE polls ADD COLUMN same_instructor INTEGER NOT NULL DEFAULT 0;
+        PRAGMA user_version = 15;
+    SQL);
+    $pdo->commit();
 }
 
 /**

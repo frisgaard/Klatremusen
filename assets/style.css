@@ -343,3 +343,16 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 .schedule-head .published { color: #067647; }
 .staffing .own-mark { color: #6941c6; font-size: .75rem; margin-left: .15rem; }
 input.num-from-1 { max-width: 8rem; }
+
+/* Kursustider og kurser over flere gange */
+.field-error { color: var(--danger); font-size: .85rem; }
+.field-error:empty { display: none; }
+.slot { flex-wrap: wrap; }
+.slot-error { flex-basis: 100%; }
+.time-missing { color: var(--danger); }
+.fixed-session { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.fixed-session .session-no { display: block; margin-bottom: 4px; }
+.fixed-session .field-row { align-items: flex-end; }
+.fs-allday-wrap { margin-bottom: 10px; white-space: nowrap; }
+.session-badge { font-size: .75rem; color: var(--muted); font-weight: 600; }
+.time-range-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

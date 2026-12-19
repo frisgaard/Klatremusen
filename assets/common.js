@@ -190,8 +190,37 @@ window.klatremusen = (function ($) {
         if (v !== this.value) this.value = v;
     });
 
+    /** 2 -> "2 timer", 2.5 -> "2,5 timer", 1 -> "1 time" */
+    function hoursText(h) {
+        return String(h).replace('.', ',') + (h === 1 ? ' time' : ' timer');
+    }
+
+    function hoursBetween(s, e) {
+        var a = s.split(':'), b = e.split(':');
+        return ((+b[0] * 60 + +b[1]) - (+a[0] * 60 + +a[1])) / 60;
+    }
+
+    /**
+     * Tjek et kursus' tidsrum mod kursustypen (som serveren gør): tidsrum med både start og slut,
+     * hele dagen kun for kursustyper uden standard, og mindst kursustypens minimum varighed.
+     * Returnerer en fejltekst eller ''.
+     */
+    function courseTimeError(cat, start, end, allDay) {
+        if (!start && !end) {
+            if (!cat) return '';
+            if (!allDay) return cat.start ? 'Angiv et tidsrum.' : 'Angiv et tidsrum eller vælg hele dagen.';
+            return cat.start ? cat.name + ' har et standardtidsrum, så hele dagen kan ikke vælges.' : '';
+        }
+        if (!start || !end) return 'Angiv både start og slut.';
+        if (end <= start) return 'Slut skal være efter start.';
+        if (cat && cat.min_hours && hoursBetween(start, end) + 1e-9 < cat.min_hours) {
+            return cat.name + ' skal vare mindst ' + hoursText(cat.min_hours) + '.';
+        }
+        return '';
+    }
+
     return {
-        numField: numField,
+        numField: numField, hoursText: hoursText, hoursBetween: hoursBetween, courseTimeError: courseTimeError,
         webauthnSupported: webauthnSupported, webauthnCreate: webauthnCreate, webauthnGet: webauthnGet,
         webauthnError: webauthnError,
         esc: esc, richText: richText, parseDate: parseDate, ymd: ymd, fmtDate: fmtDate, fmtTime: fmtTime,

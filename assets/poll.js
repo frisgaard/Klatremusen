@@ -57,6 +57,7 @@ $(function () {
             '<div class="poll-facts">' +
             (p.location ? '<span>📍 ' + esc(p.location) + '</span>' : '') +
             (p.schedule ? '<span>🗂 Vagtplan ' + esc(p.schedule.name) + '</span>' : '') +
+            (p.sessions > 1 ? '<span class="sessions-fact">🔁 ' + p.sessions + ' gange' + (p.same_instructor ? ' · samme instruktør på alle gange' : '') + '</span>' : '') +
             (p.deadline ? '<span class="' + (p.deadline_passed ? 'warn' : '') + '">⏰ Svarfrist ' + A.fmtDateTime(p.deadline) + (p.deadline_passed ? ' (overskredet)' : '') + '</span>' : '') +
             (p.assign_date ? '<span>📋 Vagter tildeles ' + esc(A.fmtDate(p.assign_date, true)) + '</span>' : '') +
             (p.published_at && (data.can_manage || data.can_approve) ? '<span class="muted">📣 Meldt færdig ' + esc(A.fmtDateTime(p.published_at)) + (p.published_by ? ' af ' + esc(p.published_by) : '') + '</span>' : '') +
@@ -115,13 +116,18 @@ $(function () {
     function renderMyAssignments() {
         var mine = data.options.filter(function (o) { return isAssigned(o, data.me.id); });
         if (!mine.length) return '';
-        return '<section class="banner banner-ok my-assignments"><div>📌 <strong>Du er tildelt' + (data.me.trainee ? ' som føl' : '') + ':</strong>' +
+        var whole = data.poll.same_instructor, shown = false;
+        return '<section class="banner banner-ok my-assignments"><div>📌 <strong>Du er tildelt' + (data.me.trainee ? ' som føl' : '') +
+            (whole ? ' hele kurset' : '') + ':</strong>' +
             '<ul class="assignment-list">' + mine.map(function (o) {
                 var own = ownCancellation(o);
+                // Samme instruktør på alle gange: man melder fra hele kurset – én knap ved første kommende gang
+                var btn = !o.past && (!whole || !shown);
+                if (btn && whole) shown = true;
                 return '<li><span>' + esc(A.optionLabel(o, data.poll.type)) + '</span>' +
                     (own && own.status === 'pending' ? ' <span class="badge badge-pending">⏳ Afbud venter på godkendelse' + (own.offered ? ' – vagten er tilbudt andre' : '') + '</span>'
                         : (own && own.status === 'rejected' ? ' <span class="badge badge-cancelled">Afbud afvist</span>' : '') +
-                          (o.past ? '' : ' <button type="button" class="btn btn-tiny btn-danger cancel-assignment" data-opt="' + o.id + '">Meld fra</button>')) + '</li>';
+                          (btn ? ' <button type="button" class="btn btn-tiny btn-danger cancel-assignment" data-opt="' + o.id + '">' + (whole ? 'Meld fra hele kurset' : 'Meld fra') + '</button>' : '')) + '</li>';
             }).join('') + '</ul></div></section>';
     }
 
@@ -134,7 +140,7 @@ $(function () {
         if (!items.length) return '';
         return '<section class="banner banner-warn takeovers"><div>🙋 <strong>Ledige vagter du kan tage:</strong>' +
             '<ul class="assignment-list">' + items.map(function (x) {
-                return '<li><span>' + esc(A.optionLabel(x.o, data.poll.type)) + ' – ' + esc(x.t.name) + ' har meldt fra' +
+                return '<li><span>' + (x.t.sessions > 1 ? 'Hele kurset (' + x.t.sessions + ' gange fra ' + esc(A.optionLabel(x.o, data.poll.type)) + ')' : esc(A.optionLabel(x.o, data.poll.type))) + ' – ' + esc(x.t.name) + ' har meldt fra' +
                     (x.t.trainee ? ' (føl-plads)' : '') + '</span> <button type="button" class="btn btn-tiny btn-primary take-shift" data-id="' + x.t.id + '">Tag vagten</button></li>';
             }).join('') + '</ul></div></section>';
     }
@@ -230,7 +236,8 @@ $(function () {
         var inner = t === 'date'
             ? (function () {
                 var d = A.parseDate(o.date);
-                return '<div class="oh-m">' + A.MONTHS[d.getMonth()] + '</div><div class="oh-d">' + d.getDate() + '</div>' +
+                var gang = data.poll.sessions > 1 ? data.options.indexOf(o) + 1 : 0;
+                return (gang ? '<div class="session-badge">Gang ' + gang + '/' + data.poll.sessions + '</div>' : '') + '<div class="oh-m">' + A.MONTHS[d.getMonth()] + '</div><div class="oh-d">' + d.getDate() + '</div>' +
                     '<div class="oh-w">' + A.DAYS[d.getDay()] + '</div><div class="oh-t">' + esc(A.fmtTime(o)) + '</div>' +
                     (o.category ? '<div class="pill pill-cat cat-' + esc(o.category_color) + '">' + esc(o.category_label) + '</div>' : '');
             })()
@@ -406,9 +413,12 @@ $(function () {
     /* Meld fra en tildelt vagt */
     $app.on('click', '.cancel-assignment', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
-        var late = !o.date || daysUntil(o.date) < data.cancel_notice_days;
-        var $m = A.modal('Meld fra', '<form class="stack">' +
-            '<p>Vil du melde fra vagten <strong>' + esc(A.optionLabel(o, data.poll.type)) + '</strong>?</p>' +
+        var late = !o.date || daysUntil(o.date) < data.cancel_notice_days, whole = data.poll.same_instructor;
+        var rest = whole ? data.options.filter(function (x) { return !x.past && isAssigned(x, data.me.id) && !(ownCancellation(x) && ownCancellation(x).status === 'pending'); }) : [o];
+        var $m = A.modal(whole ? 'Meld fra hele kurset' : 'Meld fra', '<form class="stack">' +
+            (whole ? '<p>Kurset skal have samme instruktør på alle gange, så du melder fra <strong>alle ' + rest.length + ' kommende gange</strong>: ' +
+                rest.map(function (x) { return esc(A.optionLabel(x, data.poll.type)); }).join(', ') + '.</p>'
+                : '<p>Vil du melde fra vagten <strong>' + esc(A.optionLabel(o, data.poll.type)) + '</strong>?</p>') +
             '<div class="alert">Alle afbud skal godkendes. ' + (late
                 ? 'Der er under ' + data.cancel_notice_days + ' dage til vagten, så dit afbud skal <strong>godkendes af en administrator eller koordinator</strong>.'
                 : 'Vagten tilbydes alle, der kan tage den og ikke har sagt nej. Når en af dem <strong>tager vagten</strong>, er dit afbud godkendt. En administrator eller koordinator kan også godkende det.') +
@@ -421,7 +431,7 @@ $(function () {
             A.api('assign_cancel', base({ option_id: o.id, reason: this.reason.value }))
                 .done(function (r) {
                     $m.close();
-                    A.toast(r.offered ? 'Dit afbud er sendt – vagten er tilbudt ' + r.notified + ' andre' : 'Dit afbud er sendt til godkendelse', 'success');
+                    A.toast(r.offered ? 'Dit afbud er sendt – ' + (r.sessions > 1 ? 'kurset' : 'vagten') + ' er tilbudt ' + r.notified + ' andre' : 'Dit afbud er sendt til godkendelse', 'success');
                     editing = null; load();
                 });
         });
@@ -429,7 +439,8 @@ $(function () {
 
     /* Overtag en vagt, som en anden har meldt fra */
     $app.on('click', '.take-shift', function () {
-        if (!confirm('Vil du tage vagten? Du bliver tildelt den med det samme.')) return;
+        var whole = data.poll.same_instructor;
+        if (!confirm(whole ? 'Vil du tage hele kurset? Du bliver tildelt alle de ledige gange med det samme.' : 'Vil du tage vagten? Du bliver tildelt den med det samme.')) return;
         A.api('cancel_takeover', { cancellation_id: $(this).data('id') })
             .done(function () { A.toast('Vagten er din – tak!', 'success'); editing = null; load(); })
             .fail(function () { load(); });
@@ -475,20 +486,29 @@ $(function () {
     /* Tildel instruktører og føl til en dato */
     $app.on('click', '.assign', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
+        var whole = data.poll.same_instructor;
+        var title = whole ? 'Tildel hele kurset (' + data.options.length + ' gange)' : 'Tildel – ' + A.optionLabel(o, data.poll.type);
         var people = data.participants.filter(function (pt) { return pt.user_id != null; });
-        people.sort(function (a, b) { return (b.votes[o.id] || 0) - (a.votes[o.id] || 0) || a.name.localeCompare(b.name, 'da'); });
+        // Samme instruktør på alle gange: man skal have sagt ja (eller hvis nødvendigt) til alle gangene
+        var minVote = function (pt) {
+            return whole ? Math.min.apply(null, data.options.map(function (x) { return pt.votes[x.id] || 0; })) : (pt.votes[o.id] || 0);
+        };
+        people.sort(function (a, b) { return minVote(b) - minVote(a) || a.name.localeCompare(b.name, 'da'); });
         if (!people.length) {
-            A.modal('Tildel – ' + A.optionLabel(o, data.poll.type), '<p>Ingen har svaret endnu. Man kan kun tildele personer, der har svaret på afstemningen.</p>');
+            A.modal(title, '<p>Ingen har svaret endnu. Man kan kun tildele personer, der har svaret på afstemningen.</p>');
             return;
         }
-        var $m = A.modal('Tildel – ' + A.optionLabel(o, data.poll.type), '<form class="stack">' +
+        var $m = A.modal(title, '<form class="stack">' +
+            (whole ? '<p class="alert">Kurset skal have <strong>samme instruktør på alle gange</strong>. Tildelingen gælder alle ' + data.options.length +
+                ' gange, og kun dem, der har sagt ja til alle gangene, kan vælges.</p>' : '') +
             '<p class="muted small">Vælg de instruktører og føl, der skal undervise. Hver tildeling tæller som et kursus' +
             ' – også for føl, der er føl til et bestemt antal kurser.</p>' +
             '<div class="checks assign-list">' + people.map(function (pt) {
-                var v = pt.votes[o.id] || 0;
-                return '<label class="check"><input type="checkbox" name="uid" value="' + pt.user_id + '" data-trainee="' + (pt.trainee ? 1 : 0) + '"' +
-                    (isAssigned(o, pt.user_id) ? ' checked' : '') + '> <i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i> ' +
+                var v = minVote(pt), has = isAssigned(o, pt.user_id), blocked = whole && v === 0 && !has;
+                return '<label class="check' + (blocked ? ' muted' : '') + '"' + (blocked ? ' title="Har ikke sagt ja til alle gangene"' : '') + '><input type="checkbox" name="uid" value="' + pt.user_id + '" data-trainee="' + (pt.trainee ? 1 : 0) + '"' +
+                    (has ? ' checked' : '') + (blocked ? ' disabled' : '') + '> <i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i> ' +
                     esc(pt.name) + (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') +
+                    (blocked ? ' <span class="muted small">– ikke ja til alle gange</span>' : '') +
                     o.cancellations.filter(function (c) { return c.user_id === pt.user_id && c.status !== 'rejected'; }).map(function (c) {
                         return ' <span class="badge ' + (c.status === 'pending' ? 'badge-pending' : 'badge-cancelled') + '" title="' + esc(c.reason || '') + '">' +
                             (c.status === 'pending' ? 'vil melde fra' : 'meldte fra') + ' ' + esc(A.fmtDateTime(c.created_at)) + '</span>';
@@ -595,6 +615,8 @@ $(function () {
         return (data.categories || []).filter(function (c) { return c.id === id; })[0] || null;
     }
 
+    function pollCat() { return catById(data.poll.category_id); }
+
     function defaultTimesHint() {
         var parts = (data.categories || []).filter(function (c) { return c.start; })
             .map(function (c) { return esc(c.name) + ' ' + esc(c.start) + '–' + esc(c.end); });
@@ -608,15 +630,27 @@ $(function () {
             '<form class="add-option-form"><h3>Tilføj mulighed</h3>' +
             (isDate
                 ? '<div class="field-row add-date-row"><label class="field"><span>Dato</span><input type="date" name="date" required></label>' +
-                  '<label class="field"><span>Fra (valgfri)</span><input type="time" name="start"></label>' +
-                  '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label>' +
+                  '<label class="field"><span>Fra</span><input type="time" name="start"></label>' +
+                  '<label class="field"><span>Til</span><input type="time" name="end"></label>' +
+                  (!perOption && pollCat() && !pollCat().start ? '<label class="check add-allday"><input type="checkbox" name="all_day" checked> Hele dagen</label>' : '') +
                   (perOption ? '<label class="field"><span>Kursus</span>' + catSelect('category', '') + '</label>' : '') + '</div>'
                 : '<label class="field"><span>Tekst</span><input type="text" name="label" maxlength="200" required></label>') +
             (perOption ? '<p class="muted small">' + defaultTimesHint() + '</p>' : '') +
             (isDate && !perOption ? '<p class="muted small">Datoen får afstemningens kategori (' + esc(data.poll.category_label) + ')' +
-                (catById(data.poll.category_id) && catById(data.poll.category_id).start ? ', og uden tidspunkt bruges ' + esc(catById(data.poll.category_id).start) + '–' + esc(catById(data.poll.category_id).end) : '') + '.</p>' : '') +
+                (pollCat() && pollCat().start ? ' og skal have et tidsrum (standard ' + esc(pollCat().start) + '–' + esc(pollCat().end) + ')' : ' – vælg et tidsrum eller hele dagen') +
+                (pollCat() && pollCat().min_hours ? '. Den skal vare mindst ' + esc(A.hoursText(pollCat().min_hours)) : '') + '.</p>' : '') +
             '<div class="form-actions"><button type="submit" class="btn btn-primary">Tilføj</button></div></form>');
 
+        var af = $m.find('.add-option-form')[0];
+        if (isDate && !perOption && pollCat()) {
+            if (pollCat().start) { af.start.value = pollCat().start; af.end.value = pollCat().end; }
+            var syncAllDay = function () {
+                if (!af.all_day) return;
+                $(af.start).add(af.end).prop('disabled', af.all_day.checked);
+                if (af.all_day.checked) { af.start.value = ''; af.end.value = ''; }
+            };
+            $(af).on('change', '[name=all_day]', syncAllDay); syncAllDay();
+        }
         function list() {
             $m.find('.option-admin-list').html(data.options.map(function (o) {
                 var label = isDate ? A.fmtDate(o.date, true) + (o.start ? ', ' + A.fmtTime(o) : '') : o.label;
@@ -638,8 +672,10 @@ $(function () {
         $m.on('submit', '.add-option-form', function (e) {
             e.preventDefault();
             var f = this;
-            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value, category: f.category ? f.category.value : '' } : { label: f.label.value };
+            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value, all_day: !!(f.all_day && f.all_day.checked), category: f.category ? f.category.value : '' } : { label: f.label.value };
             if (isDate ? !opt.date : !$.trim(opt.label)) { A.toast('Udfyld feltet', 'error'); return; }
+            var err = isDate && !perOption ? A.courseTimeError(pollCat(), opt.start, opt.end, opt.all_day) : '';
+            if (err) { A.toast(err, 'error'); return; }
             A.api('add_options', base({ options: [opt] })).done(function (r) {
                 if (!isDate) f.label.value = '';
                 if (r.conflicts && r.conflicts.length) {

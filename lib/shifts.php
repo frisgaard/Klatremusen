@@ -48,11 +48,58 @@ function cancellation_row(int $id): ?array
     return $st->fetch() ?: null;
 }
 
+/** Kursus over flere gange, hvor det skal være samme instruktør på alle gangene */
+function same_instructor_poll(array $poll): bool
+{
+    return (int)($poll['same_instructor'] ?? 0) === 1 && (int)($poll['sessions'] ?? 1) > 1;
+}
+
+/**
+ * Afbud der hører sammen. På et kursus med samme instruktør på alle gange melder man fra hele
+ * kurset på én gang: ét ventende afbud pr. gang, som overtages og godkendes samlet.
+ * Sorteret efter dato; det første er "hovedafbuddet", som vises og tilbydes.
+ */
+function cancellation_group(array $c, array $poll): array
+{
+    if (!same_instructor_poll($poll) || $c['status'] !== 'pending') {
+        return [$c];
+    }
+    $st = db()->prepare("SELECT c.id FROM assignment_cancellations c JOIN options o ON o.id = c.option_id
+                         WHERE o.poll_id = ? AND c.user_id = ? AND c.status = 'pending' ORDER BY o.date, o.start_time, c.id");
+    $st->execute([$poll['id'], $c['user_id']]);
+    $out = [];
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        if ($r = cancellation_row((int)$id)) {
+            $out[] = $r;
+        }
+    }
+    return $out ?: [$c];
+}
+
+/** Er $c det første afbud i sin gruppe (det der vises og tilbydes)? */
+function cancellation_is_leader(array $c, array $poll): bool
+{
+    return (int)cancellation_group($c, $poll)[0]['id'] === (int)$c['id'];
+}
+
 /**
  * Kan $user overtage vagten fra afbuddet $c? Returnerer null hvis ja, ellers en begrundelse.
- * Et føl kan kun overtage en føl-plads; en instruktørplads kræver en instruktør.
+ * På et kursus med samme instruktør skal man kunne overtage alle gangene.
  */
 function takeover_block_reason(array $c, array $poll, array $user): ?string
+{
+    foreach (cancellation_group($c, $poll) as $g) {
+        if ($why = takeover_block_one($g, $poll, $user)) {
+            return $why;
+        }
+    }
+    return null;
+}
+
+/**
+ * Kan $user overtage én vagt? Et føl kan kun overtage en føl-plads; en instruktørplads kræver en instruktør.
+ */
+function takeover_block_one(array $c, array $poll, array $user): ?string
 {
     if ($c['status'] !== 'pending' || !(int)$c['offered']) {
         return 'Vagten er ikke længere ledig.';
@@ -99,7 +146,10 @@ function takeover_candidates(array $c, array $poll): array
 /** Send besked om en ledig vagt til alle, der kan overtage den. Returnerer antal modtagere. */
 function notify_takeover(array $c, array $poll): int
 {
-    $label = option_label($c, $poll['type']);
+    $group = cancellation_group($c, $poll);
+    $label = count($group) > 1
+        ? 'hele kurset (' . count($group) . ' gange: ' . implode(', ', array_map(fn($g) => option_label($g, $poll['type']), $group)) . ')'
+        : option_label($c, $poll['type']);
     $link = app_url() . '/poll.php?id=' . rawurlencode($poll['id']);
     $n = 0;
     foreach (takeover_candidates($c, $poll) as $u) {
@@ -122,8 +172,8 @@ function open_takeovers_for(array $user): array
     foreach ($rows as $id) {
         $c = cancellation_row((int)$id);
         $poll = $c ? find_poll($c['poll_id']) : null;
-        if ($c && $poll && takeover_block_reason($c, $poll, $user) === null) {
-            $out[] = $c + ['title' => $poll['title'], 'type' => $poll['type']];
+        if ($c && $poll && cancellation_is_leader($c, $poll) && takeover_block_reason($c, $poll, $user) === null) {
+            $out[] = $c + ['title' => $poll['title'], 'type' => $poll['type'], 'sessions' => count(cancellation_group($c, $poll))];
         }
     }
     return $out;
@@ -132,10 +182,22 @@ function open_takeovers_for(array $user): array
 /** Afbud der venter på en administrator eller koordinator (til forsiden) */
 function pending_cancellations(): array
 {
-    return db()->query("SELECT c.id, c.reason, c.created_at, c.offered, u.name, p.id AS poll_id, p.title, o.date, o.start_time, o.end_time
+    $rows = db()->query("SELECT c.id, c.user_id, c.reason, c.created_at, c.offered, u.name, p.id AS poll_id, p.title,
+                                p.sessions, p.same_instructor, o.date, o.start_time, o.end_time
                         FROM assignment_cancellations c JOIN users u ON u.id = c.user_id
                         JOIN options o ON o.id = c.option_id JOIN polls p ON p.id = o.poll_id
                         WHERE c.status = 'pending' ORDER BY o.date, o.start_time")->fetchAll();
+    // Et afbud fra hele kurset (samme instruktør på alle gange) vises én gang
+    $out = [];
+    foreach ($rows as $r) {
+        $k = same_instructor_poll($r) ? $r['poll_id'] . '|' . $r['user_id'] : 'c' . $r['id'];
+        if (isset($out[$k])) {
+            $out[$k]['group']++;
+        } else {
+            $out[$k] = $r + ['group' => 1];
+        }
+    }
+    return array_values($out);
 }
 
 /* ------------------------------------------------------------ bemandingstjek */
