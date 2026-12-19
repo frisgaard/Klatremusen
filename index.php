@@ -52,12 +52,15 @@ function poll_status(array $p): string
 function poll_table(array $polls, bool $showOwner): void
 {
     echo '<div class="table-scroll"><table class="list"><thead><tr><th>Titel</th>' . ($showOwner ? '<th>Arrangør</th>' : '')
-        . '<th>Status</th><th class="num">Svar</th><th>Oprettet</th></tr></thead><tbody>';
+        . '<th>Status</th><th class="num">Svar</th><th>Svarfrist</th><th>Tildeles</th></tr></thead><tbody>';
     foreach ($polls as $p) {
-        echo '<tr><td><a href="poll.php?id=' . h($p['id']) . '">' . h($p['title']) . '</a></td>'
+        $sub = array_filter([POLL_KINDS[$p['kind'] ?? ''] ?? '', category_label($p['category_id'] ?? null)]);
+        echo '<tr><td><a href="poll.php?id=' . h($p['id']) . '">' . h($p['title']) . '</a>'
+            . ($sub ? '<div class="muted small">' . h(implode(' · ', $sub)) . '</div>' : '') . '</td>'
             . ($showOwner ? '<td>' . h($p['owner_name'] ?? '–') . '</td>' : '')
             . '<td>' . poll_status($p) . '</td><td class="num">' . (int)$p['answers'] . '</td>'
-            . '<td class="muted">' . h(substr($p['created_at'], 0, 10)) . '</td></tr>';
+            . '<td class="muted small">' . ($p['deadline'] ? h(str_replace('T', ' ', $p['deadline'])) : '–') . '</td>'
+            . '<td class="muted small">' . h($p['assign_date'] ?? '–') . '</td></tr>';
     }
     echo '</tbody></table></div>';
 }

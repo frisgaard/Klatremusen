@@ -12,20 +12,48 @@ if (!can_create_polls($user)) {
     exit;
 }
 
+$kind = ($_GET['kind'] ?? '') === 'fixed' ? 'fixed' : 'suggest';
+$scheduleId = (int)($_GET['schedule'] ?? 0);
+$schedules = schedules_open();
+
 page_header('Ny afstemning', 'page-create');
 ?>
 <section class="hero">
     <h1>Ny afstemning</h1>
-    <p>Vælg mulige tidspunkter, del linket, og se hvornår flest kan.</p>
+    <p>Foreslå datoer til et kursus, eller opret et fast kursus i en vagtplan.</p>
 </section>
 
-<form id="create-form" class="card" novalidate data-categories="<?= h(json_encode(categories_public(), JSON_UNESCAPED_UNICODE)) ?>">
+<form id="create-form" class="card" novalidate
+      data-categories="<?= h(json_encode(categories_public(), JSON_UNESCAPED_UNICODE)) ?>"
+      data-schedules="<?= h(json_encode($schedules, JSON_UNESCAPED_UNICODE)) ?>"
+      data-schedule="<?= $scheduleId ?>">
     <div class="step">
-        <h2><span class="step-no">1</span> Hvad skal I aftale?</h2>
-        <label class="field">
-            <span>Titel <em>*</em></span>
-            <input type="text" name="title" maxlength="200" placeholder="Fx Julefrokost i afdelingen" required>
-        </label>
+        <h2><span class="step-no">1</span> Type</h2>
+        <div class="kind-choice" role="radiogroup">
+            <label class="kind-card"><input type="radio" name="kind" value="suggest"<?= $kind === 'suggest' ? ' checked' : '' ?>>
+                <strong>📅 Forslag til datoer</strong>
+                <span class="muted small">Vælg flere mulige datoer og tidspunkter. Deltagerne svarer, hvornår de kan.</span></label>
+            <label class="kind-card"><input type="radio" name="kind" value="fixed"<?= $kind === 'fixed' ? ' checked' : '' ?>>
+                <strong>📌 Fast kursus i vagtplan</strong>
+                <span class="muted small">Én dato og ét tidsrum i en vagtplan. Tidspunktet må ikke være booket i forvejen.</span></label>
+        </div>
+    </div>
+
+    <div class="step">
+        <h2><span class="step-no">2</span> Kursus</h2>
+        <div class="field-row">
+            <label class="field">
+                <span>Titel <em>*</em></span>
+                <input type="text" name="title" maxlength="200" placeholder="Fx K1-kursus i marts" required>
+            </label>
+            <label class="field">
+                <span>Kursuskategori <em>*</em></span>
+                <select name="category_id" required>
+                    <option value="">Vælg…</option>
+                    <?php foreach (categories_all() as $c): ?><option value="<?= $c['id'] ?>"><?= h($c['name']) ?></option><?php endforeach; ?>
+                </select>
+            </label>
+        </div>
         <label class="field">
             <span>Beskrivelse</span>
             <textarea name="description" rows="3" maxlength="5000" placeholder="Hvad handler det om? (valgfrit)"></textarea>
@@ -33,7 +61,7 @@ page_header('Ny afstemning', 'page-create');
         <div class="field-row">
             <label class="field">
                 <span>Sted</span>
-                <input type="text" name="location" maxlength="300" placeholder="Fx Mødelokale 2 eller Teams">
+                <input type="text" name="location" maxlength="300" placeholder="Fx Klatrehallen">
             </label>
             <label class="field">
                 <span>Arrangør</span>
@@ -43,16 +71,11 @@ page_header('Ny afstemning', 'page-create');
     </div>
 
     <div class="step">
-        <h2><span class="step-no">2</span> Muligheder</h2>
-        <div class="tabs" role="tablist">
-            <button type="button" class="tab active" data-type="date" role="tab">📅 Datoer og tidspunkter</button>
-            <button type="button" class="tab" data-type="text" role="tab">📝 Tekstvalg</button>
-        </div>
+        <h2><span class="step-no">3</span> <span class="kind-suggest">Datoer</span><span class="kind-fixed">Vagtplan, dato og tidsrum</span></h2>
 
-        <div class="pane" data-pane="date">
-            <p class="hint">Klik på de datoer der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå som "hele dagen". Vælg kursus for hver dato.<?php
-            $defaults = array_filter(categories_all(), fn($c) => $c['default_start']);
-            if ($defaults): ?> Uden tidspunkt bruges <?= implode(', ', array_map(fn($c) => '<strong>' . h($c['name']) . '</strong> ' . h($c['default_start'] . '–' . $c['default_end']), $defaults)) ?>.<?php endif; ?></p>
+        <div class="pane kind-suggest">
+            <p class="hint">Klik på de datoer, der kan komme på tale. Tilføj tidspunkter, eller lad datoen stå uden tidspunkt.
+                <span id="suggest-default"></span> Overlapper en dato med en anden afstemning, får du en advarsel.</p>
             <div class="date-picker">
                 <div id="calendar" class="calendar"></div>
                 <div class="date-list-wrap">
@@ -65,22 +88,39 @@ page_header('Ny afstemning', 'page-create');
             </div>
         </div>
 
-        <div class="pane hidden" data-pane="text">
-            <p class="hint">Fx restaurantforslag, menuer eller andre valgmuligheder.</p>
-            <div id="text-options" class="text-options"></div>
-            <button type="button" class="btn btn-small btn-ghost" id="add-text-option">+ Tilføj mulighed</button>
+        <div class="pane kind-fixed">
+            <?php if (!$schedules): ?>
+                <div class="alert">Der er ingen aktive vagtplaner. <a href="schedules.php">Opret en vagtplan</a> først.</div>
+            <?php else: ?>
+            <div class="field-row">
+                <label class="field"><span>Vagtplan <em>*</em></span>
+                    <select name="schedule_id">
+                        <option value="">Vælg…</option>
+                        <?php foreach ($schedules as $sch): ?>
+                            <option value="<?= $sch['id'] ?>"<?= $sch['id'] === $scheduleId ? ' selected' : '' ?>><?= h($sch['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label class="field"><span>Dato <em>*</em></span><input type="date" name="date"></label>
+                <label class="field"><span>Fra</span><input type="time" name="start"></label>
+                <label class="field"><span>Til</span><input type="time" name="end"></label>
+            </div>
+            <p class="hint">Uden tidspunkt bruges kategoriens standardtidsrum – eller hele dagen. Tidspunktet må ikke overlappe andre kurser eller afstemninger.</p>
+            <div id="fixed-conflicts"></div>
+            <?php endif; ?>
         </div>
     </div>
 
     <div class="step">
-        <h2><span class="step-no">3</span> Indstillinger</h2>
+        <h2><span class="step-no">4</span> Frister og indstillinger</h2>
+        <div class="field-row">
+            <label class="field"><span>Sidste svarfrist <em>*</em></span><input type="datetime-local" name="deadline" required></label>
+            <label class="field"><span>Tildeling af vagter <em>*</em></span><input type="date" name="assign_date" required></label>
+        </div>
         <label class="check"><input type="checkbox" name="allow_maybe" checked> Tillad svaret <strong>"Hvis nødvendigt"</strong></label>
         <label class="check"><input type="checkbox" name="hide_results"> Skjul svar for deltagerne (kun du kan se resultatet)</label>
         <label class="check"><input type="checkbox" id="use-limit"> Begræns antal "ja" pr. mulighed
             <input type="number" name="limit_per_option" min="1" max="10000" value="1" class="input-small" disabled>
-        </label>
-        <label class="check"><input type="checkbox" id="use-deadline"> Svarfrist
-            <input type="datetime-local" name="deadline" class="input-medium" disabled>
         </label>
     </div>
 

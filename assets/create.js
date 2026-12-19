@@ -1,41 +1,113 @@
-/* Forside: opret afstemning + "Dine afstemninger" */
+/* Opret afstemning: forslag til datoer eller fast kursus i vagtplan */
 $(function () {
     'use strict';
     var A = window.klatremusen, esc = A.esc;
-    var $form = $('#create-form');
-    var type = 'date';
+    var $form = $('#create-form'), form = $form[0];
     var selected = {};                 // 'YYYY-MM-DD' -> [{start, end}]
-    var categories = {};               // 'YYYY-MM-DD' -> kursus-id som tekst ('' = intet kursus)
-    var CATS = $form.data('categories') || [];   // [{id, name, color, start, end}]
+    var conflicts = {};                // 'YYYY-MM-DD' -> [konflikter]  (forslag til datoer)
+    var fixedConflicts = [];
+    var CATS = $form.data('categories') || [];    // [{id, name, color, start, end}]
+    var SCHEDULES = $form.data('schedules') || []; // [{id, name, start, end}]
 
-    function catById(id) {
-        return CATS.filter(function (c) { return String(c.id) === String(id); })[0] || null;
+    function kind() { return $form.find('[name=kind]:checked').val(); }
+    function category() {
+        return CATS.filter(function (c) { return String(c.id) === form.category_id.value; })[0] || null;
+    }
+    function schedule() {
+        var el = form.schedule_id;
+        return el ? SCHEDULES.filter(function (s) { return String(s.id) === el.value; })[0] || null : null;
     }
 
-    function noTimeText(k) {
-        var c = catById(categories[k] || '');
+    function noTimeText() {
+        var c = category();
         return c && c.start ? esc(c.start) + '–' + esc(c.end) + ' <span class="muted">(standard for ' + esc(c.name) + ')</span>' : 'Hele dagen';
     }
 
-    function categorySelect(k) {
-        var cur = categories[k] || '';
-        return '<select class="date-cat" aria-label="Kursus for ' + esc(A.fmtDate(k, true)) + '">' +
-            '<option value="">Intet kursus</option>' +
-            CATS.map(function (c) {
-                return '<option value="' + c.id + '"' + (String(c.id) === cur ? ' selected' : '') + '>' + esc(c.name) + '</option>';
-            }).join('') + '</select>';
+    function conflictText(c) {
+        return '«' + esc(c.title) + '» ' + esc(A.fmtDate(c.date)) + ' ' + (c.start ? esc(c.start) + (c.end ? '–' + esc(c.end) : '') : 'hele dagen') +
+            (c.schedule ? ' <span class="muted">(vagtplan ' + esc(c.schedule) + ')</span>' : '');
     }
+    function conflictHtml(list) {
+        if (!list || !list.length) return '';
+        return '<div class="conflict-warn">⚠ Overlapper med ' + list.map(conflictText).join(', ') + '</div>';
+    }
+
+    /* ---------- Type og kategori ---------- */
+    function syncKind() {
+        var k = kind();
+        $form.find('.kind-suggest').toggleClass('hidden', k !== 'suggest');
+        $form.find('.kind-fixed').toggleClass('hidden', k !== 'fixed');
+        $form.find('.kind-card').each(function () { $(this).toggleClass('active', $(this).find('input').is(':checked')); });
+        checkSoon();
+    }
+    $form.on('change', '[name=kind]', syncKind);
+
+    var lastCat = null;
+    $form.on('change', '[name=category_id]', function () {
+        var c = category();
+        $('#suggest-default').html(c ? 'Uden tidspunkt bruges ' + (c.start ? '<strong>' + esc(c.start) + '–' + esc(c.end) + '</strong> (standard for ' + esc(c.name) + ')' : '<strong>hele dagen</strong>') + '.' : '');
+        $('#date-list .no-time').html(noTimeText());
+        // Fast kursus: følg kategoriens standardtid, så længe arrangøren ikke selv har ændret tiden
+        if (form.start && (!form.start.value || (lastCat && form.start.value === lastCat.start && form.end.value === lastCat.end))) {
+            form.start.value = c && c.start ? c.start : '';
+            form.end.value = c && c.end ? c.end : '';
+        }
+        lastCat = c;
+        checkSoon();
+    });
+
+    /* ---------- Fast kursus ---------- */
+    function syncSchedule() {
+        var s = schedule();
+        if (!form.date) return;
+        form.date.min = s ? (s.start > today ? s.start : today) : today;
+        form.date.max = s ? s.end : '';
+        if (s && form.date.value && (form.date.value < form.date.min || form.date.value > s.end)) form.date.value = '';
+        checkSoon();
+    }
+    $form.on('change', '[name=schedule_id]', syncSchedule);
+    $form.on('input change', '[name=date],[name=start],[name=end]', checkSoon);
+
+    /* ---------- Overlap ---------- */
+    var timer = null, seq = 0;
+    function checkSoon() { clearTimeout(timer); timer = setTimeout(check, 300); }
+
+    function suggestItems() {
+        var items = [];
+        Object.keys(selected).sort().forEach(function (k) {
+            var slots = selected[k].filter(function (s) { return s.start; });
+            if (!slots.length) items.push({ date: k });
+            slots.forEach(function (s) { items.push({ date: k, start: s.start, end: s.end }); });
+        });
+        return items;
+    }
+
+    function check() {
+        var k = kind(), mySeq = ++seq;
+        var items = k === 'suggest' ? suggestItems() : (form.date && form.date.value ? [{ date: form.date.value, start: form.start.value, end: form.end.value }] : []);
+        if (!items.length) { showConflicts(k, items, []); return; }
+        A.api('check_conflicts', { items: items, category_id: form.category_id.value }).done(function (r) {
+            if (mySeq === seq) showConflicts(k, items, r.conflicts);
+        });
+    }
+
+    function showConflicts(k, items, list) {
+        if (k === 'suggest') {
+            conflicts = {};
+            list.forEach(function (c) { var d = items[c.index].date; (conflicts[d] = conflicts[d] || []).push(c); });
+            $('#date-list .date-item').each(function () {
+                $(this).find('.date-conflicts').html(conflictHtml(conflicts[$(this).data('date')]));
+            });
+        } else {
+            fixedConflicts = list;
+            $('#fixed-conflicts').html(list.length
+                ? '<div class="alert alert-error">Tidspunktet er allerede booket: ' + list.map(conflictText).join(', ') + '</div>'
+                : (items.length ? '<div class="alert alert-ok">Tidspunktet er ledigt.</div>' : ''));
+        }
+    }
+
     var today = A.ymd(new Date());
     var view = new Date(); view.setDate(1);
-
-    /* ---------- Faneblade ---------- */
-    $form.on('click', '.tab', function () {
-        type = $(this).data('type');
-        $form.find('.tab').removeClass('active');
-        $(this).addClass('active');
-        $form.find('.pane').addClass('hidden').filter('[data-pane="' + type + '"]').removeClass('hidden');
-        if (type === 'text' && !$('#text-options .text-option').length) { addText(); addText(); }
-    });
 
     /* ---------- Kalender ---------- */
     function renderCalendar() {
@@ -75,6 +147,7 @@ $(function () {
     }
 
     function renderDates() {
+        checkSoon();
         var keys = Object.keys(selected).sort();
         $('.date-tools').toggleClass('hidden', keys.length === 0);
         $('#copy-times').toggle(keys.length > 1);
@@ -86,19 +159,15 @@ $(function () {
             var slots = selected[k];
             return '<div class="date-item" data-date="' + k + '">' +
                 '<div class="date-item-head"><strong>' + esc(A.fmtDate(k, true)) + '</strong>' +
-                '<span class="date-item-tools">' + categorySelect(k) +
+                '<span class="date-item-tools">' +
                 '<button type="button" class="icon-btn date-remove" aria-label="Fjern dato">×</button></span></div>' +
-                (slots.length ? slots.map(slotHtml).join('') : '<div class="small no-time">' + noTimeText(k) + '</div>') +
-                '<button type="button" class="link-btn slot-add">+ Tilføj tidspunkt</button></div>';
+                (slots.length ? slots.map(slotHtml).join('') : '<div class="small no-time">' + noTimeText() + '</div>') +
+                '<button type="button" class="link-btn slot-add">+ Tilføj tidspunkt</button>' +
+                '<div class="date-conflicts">' + conflictHtml(conflicts[k]) + '</div></div>';
         }).join(''));
     }
 
     $('#date-list')
-        .on('change', '.date-cat', function () {
-            var k = $(this).closest('.date-item').data('date');
-            categories[k] = $(this).val();
-            $(this).closest('.date-item').find('.no-time').html(noTimeText(k));
-        })
         .on('click', '.date-remove', function () {
             delete selected[$(this).closest('.date-item').data('date')];
             renderCalendar(); renderDates();
@@ -118,6 +187,7 @@ $(function () {
         .on('input change', '.slot-start, .slot-end', function () {
             var k = $(this).closest('.date-item').data('date'), i = $(this).closest('.slot').data('i');
             selected[k][i][$(this).hasClass('slot-start') ? 'start' : 'end'] = $(this).val();
+            checkSoon();
         });
 
     function nextSlot(s) {   // foreslå næste tidsrum med samme længde
@@ -137,73 +207,59 @@ $(function () {
         A.toast('Tidspunkterne er kopieret');
     });
     $('#clear-dates').on('click', function () {
-        if (confirm('Fjern alle valgte datoer?')) { selected = {}; categories = {}; renderCalendar(); renderDates(); }
+        if (confirm('Fjern alle valgte datoer?')) { selected = {}; renderCalendar(); renderDates(); }
     });
-
-    /* ---------- Tekstvalg ---------- */
-    function addText(val) {
-        var n = $('#text-options .text-option').length + 1;
-        $('<div class="text-option"><input type="text" maxlength="200"><button type="button" class="icon-btn text-remove" aria-label="Fjern">×</button></div>')
-            .find('input').attr('placeholder', 'Mulighed ' + n).val(val || '').end()
-            .appendTo('#text-options');
-    }
-    $('#add-text-option').on('click', function () { addText(); $('#text-options input').last().trigger('focus'); });
-    $('#text-options')
-        .on('click', '.text-remove', function () { $(this).closest('.text-option').remove(); })
-        .on('keydown', 'input', function (e) {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                if ($(this).closest('.text-option').is(':last-child')) addText();
-                $(this).closest('.text-option').next().find('input').trigger('focus');
-            }
-        });
 
     /* ---------- Indstillinger ---------- */
     $('#use-limit').on('change', function () { $form.find('[name=limit_per_option]').prop('disabled', !this.checked); });
-    $('#use-deadline').on('change', function () {
-        var $d = $form.find('[name=deadline]').prop('disabled', !this.checked);
-        if (this.checked && !$d.val()) {
-            var d = new Date(); d.setDate(d.getDate() + 7);
-            $d.val(A.ymd(d) + 'T12:00');
-        }
+    (function () {
+        var d = new Date(); d.setDate(d.getDate() + 7);
+        form.deadline.value = A.ymd(d) + 'T12:00';
+        form.deadline.min = today + 'T00:00';
+        d.setDate(d.getDate() + 1);
+        form.assign_date.value = A.ymd(d);
+    })();
+    $form.on('change', '[name=deadline]', function () {
+        var d = form.deadline.value.slice(0, 10);
+        form.assign_date.min = d;
+        if (d && form.assign_date.value && form.assign_date.value < d) form.assign_date.value = d;
     });
 
     /* ---------- Opret ---------- */
     function collectOptions() {
-        if (type === 'text') {
-            return $('#text-options input').map(function () { return { label: $.trim($(this).val()) }; })
-                .get().filter(function (o) { return o.label; });
-        }
         var out = [];
         Object.keys(selected).sort().forEach(function (k) {
             var slots = selected[k].filter(function (s) { return s.start || s.end; });
-            var cat = categories[k] || '';
-            if (!slots.length) out.push({ date: k, category: cat });
-            slots.forEach(function (s) { out.push({ date: k, start: s.start, end: s.end, category: cat }); });
+            if (!slots.length) out.push({ date: k });
+            slots.forEach(function (s) { out.push({ date: k, start: s.start, end: s.end }); });
         });
         return out;
     }
 
     $form.on('submit', function (e) {
         e.preventDefault();
-        var f = this, title = $.trim(f.title.value), options = collectOptions();
-        if (!title) { A.toast('Giv afstemningen en titel', 'error'); $(f.title).trigger('focus'); return; }
-        if (!options.length) {
-            A.toast(type === 'date' ? 'Vælg mindst én dato i kalenderen' : 'Skriv mindst én mulighed', 'error');
-            return;
-        }
+        var k = kind(), title = $.trim(form.title.value);
+        if (!title) { A.toast('Giv afstemningen en titel', 'error'); $(form.title).trigger('focus'); return; }
+        if (!form.category_id.value) { A.toast('Vælg en kursuskategori', 'error'); $(form.category_id).trigger('focus'); return; }
         var payload = {
-            title: title,
-            description: f.description.value,
-            location: f.location.value,
-            author_name: f.author_name.value,
-            type: type,
-            options: options,
-            allow_maybe: f.allow_maybe.checked,
-            hide_results: f.hide_results.checked,
-            limit_per_option: $('#use-limit').is(':checked') ? f.limit_per_option.value : '',
-            deadline: $('#use-deadline').is(':checked') ? f.deadline.value : ''
+            kind: k, title: title, category_id: form.category_id.value,
+            description: form.description.value, location: form.location.value, author_name: form.author_name.value,
+            allow_maybe: form.allow_maybe.checked, hide_results: form.hide_results.checked,
+            limit_per_option: $('#use-limit').is(':checked') ? form.limit_per_option.value : '',
+            deadline: form.deadline.value, assign_date: form.assign_date.value
         };
+        if (k === 'suggest') {
+            payload.options = collectOptions();
+            if (!payload.options.length) { A.toast('Vælg mindst én dato i kalenderen', 'error'); return; }
+            var n = Object.keys(conflicts).length;
+            if (n && !confirm(n + (n === 1 ? ' dato overlapper' : ' datoer overlapper') + ' med andre afstemninger. Opret alligevel?')) return;
+        } else {
+            if (!form.schedule_id || !form.schedule_id.value) { A.toast('Vælg en vagtplan', 'error'); return; }
+            if (!form.date.value) { A.toast('Vælg en dato', 'error'); $(form.date).trigger('focus'); return; }
+            if (fixedConflicts.length) { A.toast('Tidspunktet er allerede booket – vælg et andet', 'error'); return; }
+            payload.schedule_id = form.schedule_id.value;
+            payload.date = form.date.value; payload.start = form.start.value; payload.end = form.end.value;
+        }
         var $btn = $form.find('[type=submit]').prop('disabled', true).text('Opretter…');
         A.api('create_poll', payload).done(function (r) {
             location.href = 'poll.php?id=' + encodeURIComponent(r.id) + '&new=1';
@@ -214,4 +270,6 @@ $(function () {
 
     renderCalendar();
     renderDates();
+    syncKind();
+    syncSchedule();
 });

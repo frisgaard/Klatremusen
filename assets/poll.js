@@ -44,12 +44,14 @@ $(function () {
         if (data.can_manage) h += renderAdminBar();
         h += '<section class="card poll-head">' +
             '<div class="poll-meta">' + (p.author_name ? esc(p.author_name) + ' inviterer' : 'Afstemning') +
-            ' · ' + (p.type === 'date' ? 'Tidspunkt' : 'Valg') + '</div>' +
-            '<h1>' + esc(p.title) + '</h1>' +
+            ' · ' + esc(p.kind_label || (p.type === 'date' ? 'Tidspunkt' : 'Valg')) + '</div>' +
+            '<h1>' + esc(p.title) + (p.category_id ? ' <span class="cat-pill cat-' + esc(p.category_color) + '">' + esc(p.category_label) + '</span>' : '') + '</h1>' +
             (p.description ? '<div class="poll-desc">' + A.richText(p.description) + '</div>' : '') +
             '<div class="poll-facts">' +
             (p.location ? '<span>📍 ' + esc(p.location) + '</span>' : '') +
+            (p.schedule ? '<span>🗂 Vagtplan ' + esc(p.schedule.name) + '</span>' : '') +
             (p.deadline ? '<span class="' + (p.deadline_passed ? 'warn' : '') + '">⏰ Svarfrist ' + A.fmtDateTime(p.deadline) + (p.deadline_passed ? ' (overskredet)' : '') + '</span>' : '') +
+            (p.assign_date ? '<span>📋 Vagter tildeles ' + esc(A.fmtDate(p.assign_date, true)) + '</span>' : '') +
             (p.limit_per_option ? '<span>👥 Maks. ' + p.limit_per_option + ' pr. mulighed</span>' : '') +
             '</div></section>';
 
@@ -68,7 +70,7 @@ $(function () {
             '<div class="link-row"><label>Link til deltagere</label><div class="copy-field"><input type="text" readonly value="' + esc(shareUrl()) + '"><button type="button" class="btn btn-primary copy">Kopiér</button></div></div>' +
             '<div class="admin-actions">' +
             '<button type="button" class="btn btn-small" data-act="edit">✏️ Rediger</button>' +
-            '<button type="button" class="btn btn-small" data-act="options">🗓 Muligheder</button>' +
+            (p.kind !== 'fixed' ? '<button type="button" class="btn btn-small" data-act="options">🗓 Muligheder</button>' : '') +
             '<a class="btn btn-small" href="' + esc(exportUrl('&format=csv')) + '">⬇️ Eksportér CSV</a>' +
             '<a class="btn btn-small" href="mailto:?subject=' + encodeURIComponent(p.title) + '&body=' + encodeURIComponent('Hej\n\nSvar venligst her: ' + shareUrl() + '\n') + '">✉️ Send på mail</a>' +
             (p.closed
@@ -396,15 +398,17 @@ $(function () {
             '<label class="check"><input type="checkbox" name="allow_maybe"> Tillad "Hvis nødvendigt"</label>' +
             '<label class="check"><input type="checkbox" name="hide_results"> Skjul svar for deltagerne</label>' +
             '<label class="check"><input type="checkbox" name="use_limit"> Maks. antal "ja" pr. mulighed <input type="number" name="limit_per_option" min="1" class="input-small"></label>' +
-            '<label class="check"><input type="checkbox" name="use_deadline"> Svarfrist <input type="datetime-local" name="deadline" class="input-medium"></label>' +
+            (p.kind === 'suggest' ? '<label class="field"><span>Kursuskategori (gælder alle datoer)</span>' + catSelect('category_id', p.category_id, null, true) + '</label>' : '') +
+            '<div class="field-row"><label class="field"><span>Sidste svarfrist *</span><input type="datetime-local" name="deadline" required></label>' +
+            '<label class="field"><span>Tildeling af vagter *</span><input type="date" name="assign_date" required></label></div>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button> <button type="submit" class="btn btn-primary">Gem</button></div></form>');
         var f = $m.find('form')[0];
         f.title.value = p.title; f.description.value = p.description; f.location.value = p.location; f.author_name.value = p.author_name;
         f.allow_maybe.checked = p.allow_maybe; f.hide_results.checked = p.hide_results;
         f.use_limit.checked = !!p.limit_per_option; f.limit_per_option.value = p.limit_per_option || 1;
-        f.use_deadline.checked = !!p.deadline; f.deadline.value = p.deadline || '';
-        var sync = function () { f.limit_per_option.disabled = !f.use_limit.checked; f.deadline.disabled = !f.use_deadline.checked; };
-        $(f).on('change', '[name=use_limit],[name=use_deadline]', sync); sync();
+        f.deadline.value = p.deadline || ''; f.assign_date.value = p.assign_date || '';
+        var sync = function () { f.limit_per_option.disabled = !f.use_limit.checked; };
+        $(f).on('change', '[name=use_limit]', sync); sync();
         $(f).on('submit', function (e) {
             e.preventDefault();
             if (p.allow_maybe && !f.allow_maybe.checked && !confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?')) return;
@@ -412,23 +416,28 @@ $(function () {
                 title: f.title.value, description: f.description.value, location: f.location.value, author_name: f.author_name.value,
                 allow_maybe: f.allow_maybe.checked, hide_results: f.hide_results.checked,
                 limit_per_option: f.use_limit.checked ? f.limit_per_option.value : '',
-                deadline: f.use_deadline.checked ? f.deadline.value : ''
+                deadline: f.deadline.value, assign_date: f.assign_date.value,
+                category_id: f.category_id ? f.category_id.value : undefined
             })).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
         });
     }
 
     /** Vælger til kursus (K1, Ny i klatring, …). Med optionId bruges den til at ændre en eksisterende dato. */
-    function catSelect(name, current, optionId) {
+    function catSelect(name, current, optionId, required) {
         var cats = data.categories || [];
         return '<select' + (name ? ' name="' + name + '"' : '') +
             (optionId ? ' class="option-cat" data-id="' + optionId + '" aria-label="Kursus"' : '') + '>' +
-            '<option value="">Intet kursus</option>' +
+            (required ? '' : '<option value="">Intet kursus</option>') +
             cats.map(function (c) {
                 return '<option value="' + c.id + '"' + (String(c.id) === String(current) ? ' selected' : '') + '>' + esc(c.name) + '</option>';
             }).join('') + '</select>';
     }
 
     /** "Uden tidspunkt: Ny i klatring 18:00–21:00, K1 17:00–21:00, øvrige hele dagen." */
+    function catById(id) {
+        return (data.categories || []).filter(function (c) { return c.id === id; })[0] || null;
+    }
+
     function defaultTimesHint() {
         var parts = (data.categories || []).filter(function (c) { return c.start; })
             .map(function (c) { return esc(c.name) + ' ' + esc(c.start) + '–' + esc(c.end); });
@@ -437,22 +446,25 @@ $(function () {
 
     function openOptionsModal() {
         var isDate = data.poll.type === 'date';
+        var perOption = isDate && !data.poll.kind;   // gamle afstemninger: kursus pr. dato
         var $m = A.modal('Muligheder', '<ul class="option-admin-list"></ul>' +
             '<form class="add-option-form"><h3>Tilføj mulighed</h3>' +
             (isDate
                 ? '<div class="field-row add-date-row"><label class="field"><span>Dato</span><input type="date" name="date" required></label>' +
                   '<label class="field"><span>Fra (valgfri)</span><input type="time" name="start"></label>' +
                   '<label class="field"><span>Til (valgfri)</span><input type="time" name="end"></label>' +
-                  '<label class="field"><span>Kursus</span>' + catSelect('category', '') + '</label></div>'
+                  (perOption ? '<label class="field"><span>Kursus</span>' + catSelect('category', '') + '</label>' : '') + '</div>'
                 : '<label class="field"><span>Tekst</span><input type="text" name="label" maxlength="200" required></label>') +
-            (isDate ? '<p class="muted small">' + defaultTimesHint() + '</p>' : '') +
+            (perOption ? '<p class="muted small">' + defaultTimesHint() + '</p>' : '') +
+            (isDate && !perOption ? '<p class="muted small">Datoen får afstemningens kategori (' + esc(data.poll.category_label) + ')' +
+                (catById(data.poll.category_id) && catById(data.poll.category_id).start ? ', og uden tidspunkt bruges ' + esc(catById(data.poll.category_id).start) + '–' + esc(catById(data.poll.category_id).end) : '') + '.</p>' : '') +
             '<div class="form-actions"><button type="submit" class="btn btn-primary">Tilføj</button></div></form>');
 
         function list() {
             $m.find('.option-admin-list').html(data.options.map(function (o) {
                 var label = isDate ? A.fmtDate(o.date, true) + (o.start ? ', ' + A.fmtTime(o) : '') : o.label;
                 return '<li><span>' + esc(label) + '</span>' +
-                    (isDate ? ' ' + catSelect('', o.category || '', o.id) : '') +
+                    (perOption ? ' ' + catSelect('', o.category || '', o.id) : '') +
                     (data.results_hidden ? '' : ' <span class="muted small">' + o.yes + ' ja</span>') +
                     ' <button type="button" class="icon-btn del-option" data-id="' + o.id + '" aria-label="Slet">🗑</button></li>';
             }).join(''));
@@ -469,11 +481,15 @@ $(function () {
         $m.on('submit', '.add-option-form', function (e) {
             e.preventDefault();
             var f = this;
-            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value, category: f.category.value } : { label: f.label.value };
+            var opt = isDate ? { date: f.date.value, start: f.start.value, end: f.end.value, category: f.category ? f.category.value : '' } : { label: f.label.value };
             if (isDate ? !opt.date : !$.trim(opt.label)) { A.toast('Udfyld feltet', 'error'); return; }
-            A.api('add_options', base({ options: [opt] })).done(function () {
+            A.api('add_options', base({ options: [opt] })).done(function (r) {
                 if (!isDate) f.label.value = '';
-                A.toast('Tilføjet', 'success');
+                if (r.conflicts && r.conflicts.length) {
+                    A.toast('Tilføjet – men overlapper med «' + r.conflicts[0].title + '»' + (r.conflicts.length > 1 ? ' m.fl.' : ''), 'error');
+                } else {
+                    A.toast('Tilføjet', 'success');
+                }
                 load().done(list);
             });
         });

@@ -38,6 +38,38 @@ const CATEGORY_COLORS = [
     'teal' => 'Turkis', 'red' => 'Rød', 'yellow' => 'Gul', 'gray' => 'Grå',
 ];
 
+const POLL_KINDS = [
+    'suggest' => 'Forslag til datoer',
+    'fixed'   => 'Fast kursus i vagtplan',
+];
+
+const MONTH_NAMES = ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august',
+                     'september', 'oktober', 'november', 'december'];
+
+/**
+ * Navn og datoer for en vagtplanperiode.
+ * $type 'month' (period 1–12) eller 'half' (period 1–2). Returnerer [navn, første dag, sidste dag].
+ */
+function schedule_period(string $type, int $year, int $period): array
+{
+    if ($type === 'month') {
+        $start = sprintf('%04d-%02d-01', $year, $period);
+        return [ucfirst(MONTH_NAMES[$period - 1]) . ' ' . $year, $start, date('Y-m-t', strtotime($start))];
+    }
+    return $period === 1
+        ? ["1. halvår $year", "$year-01-01", "$year-06-30"]
+        : ["2. halvår $year", "$year-07-01", "$year-12-31"];
+}
+
+/** Vagtplaner der ikke er slut endnu (til valg ved oprettelse af faste kurser) */
+function schedules_open(): array
+{
+    $st = db()->prepare('SELECT id, name, start_date, end_date FROM schedules WHERE end_date >= ? ORDER BY start_date, name');
+    $st->execute([date('Y-m-d')]);
+    return array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'start' => $r['start_date'], 'end' => $r['end_date']],
+        $st->fetchAll());
+}
+
 /**
  * Alle kursuskategorier (hold), id => række med name, color, default_start, default_end
  * og level_ids (de instruktørniveauer kategorien kræver).
@@ -139,6 +171,39 @@ function migrate(PDO $pdo): void
     if ($version < 6) {
         migrate_v6($pdo);
     }
+    if ($version < 7) {
+        migrate_v7($pdo);
+    }
+}
+
+/**
+ * v7: vagtplaner (en måned eller et halvår), afstemningstyper (forslag til datoer / fast kursus
+ * i vagtplan) med én kategori pr. afstemning og en dato for tildeling af vagter.
+ */
+function migrate_v7(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        CREATE TABLE IF NOT EXISTS schedules (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            period_type TEXT NOT NULL,
+            year        INTEGER NOT NULL,
+            period      INTEGER NOT NULL,
+            start_date  TEXT NOT NULL,
+            end_date    TEXT NOT NULL,
+            created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at  TEXT NOT NULL
+        );
+        ALTER TABLE polls ADD COLUMN kind TEXT;
+        ALTER TABLE polls ADD COLUMN category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+        ALTER TABLE polls ADD COLUMN schedule_id INTEGER REFERENCES schedules(id) ON DELETE SET NULL;
+        ALTER TABLE polls ADD COLUMN assign_date TEXT;
+        CREATE INDEX IF NOT EXISTS idx_options_date ON options(date);
+        CREATE INDEX IF NOT EXISTS idx_polls_schedule ON polls(schedule_id);
+        PRAGMA user_version = 7;
+    SQL);
+    $pdo->commit();
 }
 
 /**

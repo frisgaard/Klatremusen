@@ -308,3 +308,15 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 .field-row .field { flex: 1 1 140px; }
 .input-small { width: 6em; }
 .trainee-form .check { flex-wrap: wrap; }
+
+/* ---------- Afstemningstyper, overlap og vagtplaner ---------- */
+.kind-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.kind-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 14px 42px; border: 2px solid #e2e8f0; border-radius: 12px;
+    cursor: pointer; position: relative; background: #fff; }
+.kind-card input { position: absolute; left: 14px; top: 17px; }
+.kind-card.active { border-color: #2563eb; background: #eff6ff; }
+.conflict-warn { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #fef3c7; color: #92400e; font-size: .85rem; }
+.schedule-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.schedule-head h2 { margin: 0; }
+.schedule.is-past { opacity: .75; }
+.poll-head h1 .cat-pill { vertical-align: middle; font-size: .9rem; }

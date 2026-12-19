@@ -34,8 +34,13 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 ```
 
 ## Funktioner
-- **Datoafstemninger** med klikbar kalender, valgfrie tidspunkter pr. dato og "kopiér tidspunkter til alle datoer"
-- **Kursus pr. dato:** arrangøren markerer hver dato med en kursuskategori, fx **Ny i klatring**, **K1**, **K2** eller **Multi Pitch**. Vælges intet tidspunkt, bruges kursets standardtidsrum (fra start: Ny i klatring 18:00–21:00 og K1 17:00–21:00, de andre hele dagen). Skiftes kurset på en dato med standardtidsrum, følger tiden med. Kurset vises i kolonnehovedet, ved det endelige valg, i CSV-eksporten og i kalenderfilen og kan ændres bagefter under "Muligheder"
+- **To typer afstemninger:**
+  - **Forslag til datoer:** vælg flere datoer i en klikbar kalender med valgfrie tidspunkter pr. dato. Hele afstemningen har én titel og **én kursuskategori**. Overlapper en dato og et tidsrum med en anden afstemning, vises en advarsel, men afstemningen kan stadig oprettes
+  - **Fast kursus i vagtplan:** én kategori, én dato og ét tidsrum i en valgt vagtplan. Datoen skal ligge i vagtplanens periode, og tidsrummet må ikke overlappe noget andet kursus eller nogen anden afstemning (uanset kategori)
+  - Uden tidspunkt bruges kategoriens standardtidsrum (fra start: Ny i klatring 18:00–21:00 og K1 17:00–21:00, de andre hele dagen). Afsluttede afstemninger optager kun den dato, der blev valgt
+- **Svarfrist og tildeling af vagter** er påkrævet på alle afstemninger. Tildelingsdatoen kan ikke ligge før svarfristen, og for faste kurser senest på kursusdagen
+- **Vagtplaner** (`schedules.php`): koordinatorer og administratorer opretter vagtplaner for en måned eller et halvår. Navnet dannes af perioden (fx *Marts 2027* eller *1. halvår 2027*) og er unikt. Siden viser de tilknyttede faste kurser med svar, tildelinger og frister. En vagtplan kan kun slettes, når den ikke har kurser. Generering af færdige vagtplaner kommer senere
+- Afstemninger oprettet før typerne fandtes, beholder deres kursus pr. dato (og tekstafstemninger virker stadig)
 - **Kurser** (`categories.php`): kursuskategorierne med navn, farve, standardtidsrum og de **instruktørniveauer** kurset kræver. Koordinatorer og administratorer kan se siden, men kun administratorer kan rette
 - **Niveauer** (`levels.php`): instruktørniveauerne. Koordinatorer kan se dem, kun administratorer kan oprette, rette og slette. Niveauerne tildeles den enkelte bruger under **Brugere → Niveauer**
 - **Hierarkiske niveauer:** hvert niveau kan **arve fra** ét andet niveau og kan så alt det niveau kan – og alt det, det selv arver, osv. Arver *Instruktør 3* fra *Instruktør 2*, som arver fra *Instruktør 1*, kan en bruger med Instruktør 3 dække kurser, der kræver et hvilket som helst af de tre. Tildel derfor kun brugerens højeste niveau, og lad kurser kræve det laveste niveau, der kan undervise på dem. Et niveau kan ikke arve fra sig selv eller sine egne underniveauer. Slettes et niveau i midten, arver dets underniveauer fra det slettede niveaus forælder
@@ -43,7 +48,6 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - **Føl:** en administrator kan under **Brugere → Føl** markere en bruger som føl – indtil det fjernes, til brugeren er tildelt et antal kurser, eller indtil en dato. Status ophæves automatisk, når antallet er nået, eller på datoen. Føl tæller ikke som instruktører, og de vises med et Føl-mærke. Føl skal stadig have de krævede instruktørniveauer for at se afstemningerne
 - **Tildeling:** arrangøren tildeler instruktører og føl til hver dato med **Tildel** under svarskemaet. Man kan tildele alle, der har svaret, og dialogen viser deres svar og hvor mange instruktører og føl, der er valgt. Hver tildeling tæller som ét kursus. Tildelte vises i rækken *Tildelt* og med blå ramme i skemaet, og den tildelte ser et banner øverst på afstemningen
 - **Synlighed:** en almindelig bruger ser kun afstemninger, hvor vedkommende har **alle** de krævede niveauer for **hver** dato – direkte eller gennem arv. Andre afstemninger vises ikke på forsiden, og linket giver "ingen adgang". Kræver et kursus ingen niveauer, kan alle se det. Koordinatorer og administratorer ser altid alle afstemninger
-- **Tekstafstemninger** (fx restauranter, menuer)
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
 - **Arrangørpanel** for ejeren og administratorer: redigér titel og indstillinger, tilføj eller slet muligheder, slet svar og kommentarer
