@@ -157,8 +157,9 @@ function upcoming_events(): array
 }
 
 /**
- * Bemanding på en dato: instruktører der er tildelt og ikke har et ventende afbud.
- * Føl tæller ikke, for de kan ikke stå alene. Uden et ønsket antal kræves mindst én instruktør.
+ * Bemanding på en dato: tildelte, der ikke har et ventende afbud. Føl tæller med, så længe
+ * der også er mindst én, der ikke er føl – et føl kan ikke stå alene. Uden et ønsket antal
+ * kræves mindst én.
  */
 function event_staffing(array $o): array
 {
@@ -168,9 +169,13 @@ function event_staffing(array $o): array
         (SELECT c.user_id FROM assignment_cancellations c WHERE c.option_id = a.option_id AND c.status = 'pending')");
     $st->execute([$o['id']]);
     $trainees = trainee_user_ids();
-    $instructors = count(array_filter($st->fetchAll(PDO::FETCH_COLUMN), fn($id) => !isset($trainees[(int)$id])));
+    $ids = $st->fetchAll(PDO::FETCH_COLUMN);
+    $nTrainees = count(array_filter($ids, fn($id) => isset($trainees[(int)$id])));
+    $nFull = count($ids) - $nTrainees;
+    $instructors = $nFull > 0 ? $nFull + $nTrainees : 0;
     return [
         'required' => $required, 'instructors' => $instructors, 'missing' => max(0, $required - $instructors),
+        'trainees' => $nTrainees, 'full' => $nFull,
         'helpers_allowed' => $cat && (int)$cat['helpers_allowed'] === 1, 'category' => $cat['name'] ?? '',
     ];
 }
@@ -243,14 +248,15 @@ function check_staffing(): array
                 : "Efterlysningen kunne IKKE lægges på Facebook ($detail).\nDel venligst denne tekst manuelt:\n\n---\n$msg\n---\n\n";
             foreach (staff_users() as $u) {
                 send_mail($u['email'], ($ok ? 'Hjælpere efterlyst: ' : 'Mangler instruktører: ') . $o['title'] . ' ' . $when,
-                    "Hej {$u['name']}\n\n\"{$o['title']}\" $when har kun {$s['instructors']} af {$s['required']} instruktører.\n\n"
+                    "Hej {$u['name']}\n\n\"{$o['title']}\" $when har kun {$s['instructors']} af {$s['required']} på vagten"
+                    . ($s['full'] === 0 && $s['trainees'] > 0 ? ' – der er kun føl, og et føl kan ikke stå alene' : '') . ".\n\n"
                     . $note . "Afstemningen: $link\n");
             }
         } else {
             foreach (staff_users() as $u) {
                 $ok = send_mail($u['email'], 'Advarsel – mangler instruktører: ' . $o['title'] . ' ' . $when,
                     "Hej {$u['name']}\n\nADVARSEL: \"{$o['title']}\" $when har kun {$s['instructors']} af {$s['required']} "
-                    . "instruktører (føl tæller ikke med).\nKurset tillader ikke hjælpere, så der skal findes instruktører.\n\n"
+                    . "på vagten" . ($s['full'] === 0 && $s['trainees'] > 0 ? " – der er kun føl, og et føl kan ikke stå alene" : '') . ".\nKurset tillader ikke hjælpere, så der skal findes instruktører.\n\n"
                     . "Tildel vagter her: $link\n") || $ok;
             }
             $detail = $ok ? 'Advarsel sendt pr. mail' : 'Mail kunne ikke sendes (MAIL_FROM er ikke sat)';
