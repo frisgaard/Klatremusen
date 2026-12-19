@@ -51,9 +51,14 @@ $(function () {
         var colors = Object.keys(data.colors).map(function (k) {
             return '<option value="' + esc(k) + '">' + esc(data.colors[k]) + '</option>';
         }).join('');
-        var levels = data.levels.length ? data.levels.map(function (l) {
-            return '<label class="check" style="padding-left:' + (l.depth * 22) + 'px"><input type="checkbox" name="level" value="' + l.id + '"> ' + esc(l.name) + '</label>';
-        }).join('') : '<p class="muted small">Der er ingen instruktørniveauer endnu – opret dem under <a href="levels.php">Niveauer</a>.</p>';
+        var levels = data.levels.length
+            ? '<select name="level_id"><option value="">Intet krav – alle kan se kurset</option>' + data.levels.map(function (l) {
+                return '<option value="' + l.id + '">' + new Array(l.depth + 1).join('\u00a0\u00a0\u00a0\u00a0') + (l.depth ? '↳ ' : '') + esc(l.name) + '</option>';
+            }).join('') + '</select>'
+            : '<p class="muted small">Der er ingen instruktørniveauer endnu – opret dem under <a href="levels.php">Niveauer</a>.</p>';
+        var several = c && c.level_ids.length > 1
+            ? '<div class="alert">Kurset kræver i dag flere niveauer: <strong>' + c.level_ids.map(function (id) { return esc(levelName(id)); }).join(', ') +
+              '</strong>. Et kursus kan nu kun kræve ét. Vælg det rigtige – de andre fjernes, når du gemmer.</div>' : '';
         var $m = A.modal(c ? 'Rediger ' + c.name : 'Ny kursuskategori', '<form class="stack">' +
             '<label class="field"><span>Navn</span><input type="text" name="name" maxlength="60" required></label>' +
             '<label class="field"><span>Farve</span><select name="color">' + colors + '</select></label>' +
@@ -66,8 +71,8 @@ $(function () {
             '<span class="muted small">Kun hele tal fra 1. Antallet af instruktører er et mål, der vises på hver dato. Max antal føl er et loft: når det er nået, kan flere føl ikke svare ja. Tomt felt = ikke angivet / ingen grænse. Begge kan overskrives for det enkelte kursus under <em>Bemanding</em> på afstemningen.</span>' +
             '<label class="check"><input type="checkbox" name="helpers_allowed"> Hjælpere med sikringskursus tilladt</label>' +
             '<span class="muted small">Mangler kurset instruktører få dage før, efterlyses hjælpere på klubbens Facebook-side. Ellers får administratorer og koordinatorer en advarsel på mail.</span>' +
-            '<fieldset class="field"><legend>Kræver instruktørniveauer</legend><div class="checks">' + levels + '</div>' +
-            '<span class="muted small">En bruger skal have alle de valgte niveauer – direkte eller gennem et højere niveau, der arver dem – for at se afstemninger med kurset. Vælg derfor det laveste niveau, der kan undervise på kurset.</span></fieldset>' +
+            '<label class="field"><span>Kræver instruktørniveau</span>' + levels + '</label>' + several +
+            '<span class="muted small">Kun brugere med niveauet – direkte eller gennem et højere niveau, der arver det – kan se afstemninger med kurset. Vælg derfor det laveste niveau, der kan undervise på kurset.</span>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
         var f = $m.find('form')[0];
         if (c) {
@@ -76,7 +81,7 @@ $(function () {
             f.instructors_wanted.value = c.instructors_wanted != null ? c.instructors_wanted : '';
             f.trainees_max.value = c.trainees_max != null ? c.trainees_max : '';
             f.helpers_allowed.checked = !!c.helpers_allowed;
-            $(f).find('[name=level]').each(function () { this.checked = c.level_ids.indexOf(+this.value) >= 0; });
+            if (f.level_id) f.level_id.value = c.level_ids.length ? String(c.level_ids[0]) : '';
         }
         $(f).on('submit', function (e) {
             e.preventDefault();
@@ -84,7 +89,7 @@ $(function () {
                 category_id: c ? c.id : 0, name: f.name.value, color: f.color.value, start: f.start.value, end: f.end.value,
                 instructors_wanted: f.instructors_wanted.value, trainees_max: f.trainees_max.value,
                 helpers_allowed: f.helpers_allowed.checked,
-                level_ids: $(f).find('[name=level]:checked').map(function () { return +this.value; }).get()
+                level_id: f.level_id ? f.level_id.value : ''
             }).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
         });
     }

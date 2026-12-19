@@ -238,6 +238,50 @@ function migrate(PDO $pdo): void
     if ($version < 13) {
         migrate_v13($pdo);
     }
+    if ($version < 14) {
+        migrate_v14($pdo);
+    }
+}
+
+/**
+ * v14: et kursus kræver højst ét instruktørniveau. Kræver en kategori flere niveauer i samme
+ * kæde (fx Instruktør 1 og Instruktør 2, der arver fra 1), beholdes kun det niveau, der arver
+ * de andre – det giver samme krav. Niveauer i forskellige kæder røres ikke; dem skal en
+ * administrator vælge imellem, næste gang kategorien gemmes.
+ */
+function migrate_v14(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $parent = [];
+    foreach ($pdo->query('SELECT id, parent_id FROM instructor_levels') as $r) {
+        $parent[(int)$r['id']] = $r['parent_id'] !== null ? (int)$r['parent_id'] : null;
+    }
+    $ancestors = function (int $id) use ($parent): array {
+        $out = [];
+        for ($p = $parent[$id] ?? null; $p !== null && !isset($out[$p]); $p = $parent[$p] ?? null) {
+            $out[$p] = true;
+        }
+        return $out;
+    };
+    $byCat = [];
+    foreach ($pdo->query('SELECT category_id, level_id FROM category_levels') as $r) {
+        $byCat[(int)$r['category_id']][] = (int)$r['level_id'];
+    }
+    $del = $pdo->prepare('DELETE FROM category_levels WHERE category_id = ? AND level_id != ?');
+    foreach ($byCat as $cat => $levels) {
+        if (count($levels) < 2) {
+            continue;
+        }
+        foreach ($levels as $l) {
+            $anc = $ancestors($l);
+            if (!array_filter($levels, fn($o) => $o !== $l && !isset($anc[$o]))) {
+                $del->execute([$cat, $l]);
+                break;
+            }
+        }
+    }
+    $pdo->exec('PRAGMA user_version = 14');
+    $pdo->commit();
 }
 
 /** v13: ønskede instruktører og max antal føl kan overskrives for det enkelte kursus (dato) */

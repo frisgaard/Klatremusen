@@ -1856,7 +1856,13 @@ function action_category_save(array $in, array $user): array
     if ($start !== '' && (!valid_time($start) || !valid_time($end) || $end <= $start)) {
         throw new ApiError('Standardtidsrummet er ugyldigt (slut skal være efter start).', 422);
     }
-    $levels = in_level_ids($in);
+    // Et kursus kræver højst ét instruktørniveau (level_id; level_ids med ét element accepteres også)
+    $levels = array_key_exists('level_id', $in)
+        ? in_level_ids(['level_ids' => ($in['level_id'] === null || $in['level_id'] === '' || (int)$in['level_id'] === 0) ? [] : [$in['level_id']]])
+        : in_level_ids($in);
+    if (count($levels) > 1) {
+        throw new ApiError('Et kursus kan kun kræve ét instruktørniveau. Vælg det laveste niveau, der kan undervise på kurset.', 422);
+    }
     $wanted = in_small_int($in, 'instructors_wanted', 'Ønskede instruktører', 1);
     $traineesMax = in_small_int($in, 'trainees_max', 'Max antal føl', 1);
     $helpers = in_bool($in, 'helpers_allowed') ? 1 : 0;
