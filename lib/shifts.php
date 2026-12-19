@@ -20,8 +20,15 @@ declare(strict_types=1);
 function remove_assignment(string $pollId, int $oid, int $userId): void
 {
     db()->prepare('DELETE FROM assignments WHERE option_id = ? AND user_id = ?')->execute([$oid, $userId]);
+    reset_solo_approval($oid);
     db()->prepare('UPDATE votes SET value = 0 WHERE option_id = ? AND participant_id IN
                   (SELECT id FROM participants WHERE poll_id = ? AND user_id = ?)')->execute([$oid, $pollId, $userId]);
+}
+
+/** Ændres bemandingen på en vagt, skal en godkendelse af føl/hjælpere alene gives igen */
+function reset_solo_approval(int $oid): void
+{
+    db()->prepare('UPDATE options SET solo_approved_by = NULL, solo_approved_at = NULL WHERE id = ?')->execute([$oid]);
 }
 
 /** Dato i afbudsvarsel: er der mindst CANCEL_NOTICE_DAYS dage til? */
@@ -157,9 +164,10 @@ function upcoming_events(): array
 }
 
 /**
- * Bemanding på en dato: tildelte, der ikke har et ventende afbud. Føl tæller med, så længe
- * der også er mindst én, der ikke er føl – et føl kan ikke stå alene. Uden et ønsket antal
- * kræves mindst én.
+ * Bemanding på en dato: tildelte, der ikke har et ventende afbud, plus registrerede hjælpere.
+ * Føl og hjælpere tæller med, når der også er mindst én instruktør, der ikke er føl. Uden en
+ * sådan må føl og hjælpere kun stå alene, hvis de er mindst 2, og en administrator eller
+ * koordinator har godkendt det. Uden et ønsket antal kræves mindst én.
  */
 function event_staffing(array $o): array
 {
@@ -172,12 +180,29 @@ function event_staffing(array $o): array
     $ids = $st->fetchAll(PDO::FETCH_COLUMN);
     $nTrainees = count(array_filter($ids, fn($id) => isset($trainees[(int)$id])));
     $nFull = count($ids) - $nTrainees;
-    $instructors = $nFull > 0 ? $nFull + $nTrainees : 0;
+    $helpers = $cat && (int)$cat['helpers_allowed'] === 1 ? (int)($o['helpers'] ?? 0) : 0;
+    $soloPossible = $nFull === 0 && $nTrainees + $helpers >= 2;
+    $soloOk = $soloPossible && !empty($o['solo_approved_at']);
+    $instructors = $nFull > 0 || $soloOk ? $nFull + $nTrainees + $helpers : 0;
     return [
         'required' => $required, 'instructors' => $instructors, 'missing' => max(0, $required - $instructors),
-        'trainees' => $nTrainees, 'full' => $nFull,
+        'trainees' => $nTrainees, 'full' => $nFull, 'helpers' => $helpers,
+        'solo_possible' => $soloPossible, 'solo_ok' => $soloOk,
         'helpers_allowed' => $cat && (int)$cat['helpers_allowed'] === 1, 'category' => $cat['name'] ?? '',
     ];
+}
+
+/** Bemanding til visning for administratorer og koordinatorer */
+function event_info(array $o): array
+{
+    $s = event_staffing($o);
+    $by = null;
+    if (!empty($o['solo_approved_by'])) {
+        $st = db()->prepare('SELECT name FROM users WHERE id = ?');
+        $st->execute([$o['solo_approved_by']]);
+        $by = $st->fetchColumn() ?: null;
+    }
+    return $s + ['solo_approved_by' => $by, 'solo_approved_at' => $o['solo_approved_at'] ?? null];
 }
 
 /** Opslag på klubbens Facebook-side. Returnerer [ok, detalje]. */
@@ -237,7 +262,7 @@ function check_staffing(): array
         $channel = 'mail';
         $ok = false;
         $detail = '';
-        if ($s['helpers_allowed']) {
+        if ($s['helpers_allowed'] && $s['full'] > 0) {
             $channel = 'facebook';
             $msg = "🧗 Vi mangler hjælpere med sikringskursus!\n\n"
                 . 'Kursus ' . $when . ($o['location'] ? ', ' . $o['location'] : '') . ".\n"
@@ -256,7 +281,13 @@ function check_staffing(): array
             foreach (staff_users() as $u) {
                 $ok = send_mail($u['email'], 'Advarsel – mangler instruktører: ' . $o['title'] . ' ' . $when,
                     "Hej {$u['name']}\n\nADVARSEL: \"{$o['title']}\" $when har kun {$s['instructors']} af {$s['required']} "
-                    . "på vagten" . ($s['full'] === 0 && $s['trainees'] > 0 ? " – der er kun føl, og et føl kan ikke stå alene" : '') . ".\nKurset tillader ikke hjælpere, så der skal findes instruktører.\n\n"
+                    . "på vagten.\n"
+                    . ($s['full'] === 0
+                        ? "Der er ingen instruktør, der ikke er føl. Føl og hjælpere må kun stå alene, hvis de er mindst 2, og en "
+                          . "administrator eller koordinator har godkendt det" . ($s['solo_possible'] ? ' – det kan gøres under Bemanding på afstemningen' : '')
+                          . ".\n" . ($s['helpers_allowed'] ? "Der efterlyses derfor ikke hjælpere på Facebook, før der er en instruktør.\n" : '')
+                        : "Kurset tillader ikke hjælpere, så der skal findes instruktører.\n")
+                    . "\n"
                     . "Tildel vagter her: $link\n") || $ok;
             }
             $detail = $ok ? 'Advarsel sendt pr. mail' : 'Mail kunne ikke sendes (MAIL_FROM er ikke sat)';

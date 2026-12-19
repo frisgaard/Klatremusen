@@ -211,6 +211,25 @@ function migrate(PDO $pdo): void
     if ($version < 10) {
         migrate_v10($pdo);
     }
+    if ($version < 11) {
+        migrate_v11($pdo);
+    }
+}
+
+/**
+ * v11: hjælpere pr. vagt og godkendelse af, at føl/hjælpere står alene uden instruktør
+ * (kræver mindst 2 og en administrator eller koordinator).
+ */
+function migrate_v11(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE options ADD COLUMN helpers INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE options ADD COLUMN solo_approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE options ADD COLUMN solo_approved_at TEXT;
+        PRAGMA user_version = 11;
+    SQL);
+    $pdo->commit();
 }
 
 /**

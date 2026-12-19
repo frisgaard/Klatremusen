@@ -20,7 +20,7 @@ const ACTIONS = [
     'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
     'schedules_list' => 'staff', 'schedule_create' => 'staff', 'schedule_delete' => 'staff', 'check_conflicts' => 'staff',
-    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'cancel_takeover' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'event_staff_set' => 'staff', 'cancel_takeover' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
     'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
@@ -439,6 +439,8 @@ function action_get_poll(array $in, array $user): array
             'cancellations'      => $cancelled[$oid] ?? [],
             'takeovers'          => $takeovers[$oid] ?? [],
             'staffing_alert'     => $alerts[$oid] ?? null,
+            'helpers'            => (int)$o['helpers'],
+            'event'              => $staff ? event_info($o) : null,
             'past'               => $o['date'] !== null && $o['date'] < date('Y-m-d'),
         ];
     }
@@ -961,6 +963,57 @@ function check_trainee_room(array $poll, array $options, array $votes, int $pid)
 }
 
 /** Arrangøren tildeler instruktører og føl til én dato. Hver tildeling tæller som ét kursus. */
+/**
+ * Bemanding på en vagt (kun administratorer og koordinatorer): antal hjælpere med sikringskursus
+ * (kun hvis kurset tillader hjælpere) og godkendelse af, at føl/hjælpere står alene uden en
+ * instruktør, der ikke er føl. Det kræver, at de er mindst 2.
+ */
+function action_event_staff_set(array $in, array $user): array
+{
+    $poll = load_poll_for($in, $user);
+    $oid = (int)($in['option_id'] ?? 0);
+    $opt = null;
+    foreach (fetch_options($poll) as $o) {
+        if ((int)$o['id'] === $oid) {
+            $opt = $o;
+        }
+    }
+    if (!$opt) {
+        throw new ApiError('Muligheden findes ikke.', 404);
+    }
+    $cat = $opt['category_id'] !== null ? (categories_all()[(int)$opt['category_id']] ?? null) : null;
+    $helpers = (int)($in['helpers'] ?? 0);
+    if ($helpers < 0 || $helpers > 99) {
+        throw new ApiError('Antal hjælpere skal være mellem 0 og 99.', 422);
+    }
+    if ($helpers > 0 && !($cat && (int)$cat['helpers_allowed'] === 1)) {
+        throw new ApiError('Kurset tillader ikke hjælpere.', 422);
+    }
+    $approve = in_bool($in, 'solo_approved') === 1;
+    $db = db();
+    if ($helpers !== (int)$opt['helpers']) {
+        reset_solo_approval($oid);
+        $opt['solo_approved_at'] = null;
+    }
+    $db->prepare('UPDATE options SET helpers = ? WHERE id = ?')->execute([$helpers, $oid]);
+    $opt['helpers'] = $helpers;
+    if ($approve) {
+        $s = event_staffing($opt);
+        if (!$s['solo_possible']) {
+            throw new ApiError($s['full'] > 0
+                ? 'Der er en instruktør på vagten, så der er intet at godkende.'
+                : 'Føl og hjælpere må kun stå alene, hvis de er mindst 2.', 422);
+        }
+        if (empty($opt['solo_approved_at'])) {
+            $db->prepare('UPDATE options SET solo_approved_by = ?, solo_approved_at = ? WHERE id = ?')->execute([$user['id'], now(), $oid]);
+        }
+    } else {
+        reset_solo_approval($oid);
+    }
+    touch_poll($poll['id']);
+    return [];
+}
+
 function action_assign_set(array $in, array $user): array
 {
     $poll = load_poll_for($in, $user);
@@ -1013,6 +1066,9 @@ function action_assign_set(array $in, array $user): array
         $ins = $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)');
         foreach (array_diff($ids, $before) as $uid) {
             $ins->execute([$oid, $uid, isset($trainees[$uid]) ? 1 : 0, $user['id'], now()]);
+        }
+        if (array_diff($before, $ids) || array_diff($ids, $before)) {
+            reset_solo_approval($oid);
         }
         $db->commit();
     } catch (Throwable $e) {

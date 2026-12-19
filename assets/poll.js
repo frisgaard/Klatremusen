@@ -154,6 +154,14 @@ $(function () {
         return '<div class="cancelled-name" title="' + tip + '">⚠ ' + esc(c.name) + ' meldte fra</div>';
     }
 
+    /** Status for føl/hjælpere uden instruktør (kun administratorer og koordinatorer) */
+    function eventHtml(o) {
+        var e = o.event;
+        if (!e || e.full > 0 || e.trainees + e.helpers === 0) return '';
+        if (e.solo_ok) return '<div class="solo-ok" title="' + esc(A.fmtDateTime(e.solo_approved_at)) + '">✔ Føl/hjælpere alene – godkendt af ' + esc(e.solo_approved_by || '?') + '</div>';
+        return '<div class="solo-warn">⚠ Ingen instruktør – ' + (e.solo_possible ? 'føl/hjælpere alene kræver godkendelse' : 'føl kan ikke stå alene') + '</div>';
+    }
+
     /** Bemandingsadvarsel sendt af cron (kun for administratorer og koordinatorer) */
     function alertHtml(a) {
         if (!a) return '';
@@ -249,8 +257,10 @@ $(function () {
                 data.options.forEach(function (o) {
                     h += '<td class="' + colCls(o) + '">' + o.assigned.map(function (a) {
                         return '<div class="assigned-name' + (a.trainee ? ' is-trainee' : '') + '">' + esc(a.name) + (a.trainee ? ' <span class="badge badge-trainee">føl</span>' : '') + '</div>';
-                    }).join('') + o.cancellations.map(cancellationHtml).join('') + alertHtml(o.staffing_alert) +
-                        (data.can_manage ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') + '</td>';
+                    }).join('') + (o.helpers ? '<div class="assigned-name is-helper">+ ' + o.helpers + (o.helpers === 1 ? ' hjælper' : ' hjælpere') + '</div>' : '') +
+                        o.cancellations.map(cancellationHtml).join('') + eventHtml(o) + alertHtml(o.staffing_alert) +
+                        (data.can_manage ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') +
+                        (o.event && !o.past ? '<button type="button" class="btn btn-tiny event-staff" data-opt="' + o.id + '">Bemanding</button>' : '') + '</td>';
                 });
                 h += '</tr>';
             }
@@ -411,6 +421,30 @@ $(function () {
         A.api('cancel_takeover', { cancellation_id: $(this).data('id') })
             .done(function () { A.toast('Vagten er din – tak!', 'success'); editing = null; load(); })
             .fail(function () { load(); });
+    });
+
+    /* Hjælpere og godkendelse af føl/hjælpere alene på en vagt */
+    $app.on('click', '.event-staff', function () {
+        var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0], e = o.event;
+        var $m = A.modal('Bemanding – ' + A.optionLabel(o, data.poll.type), '<form class="stack">' +
+            '<p>Tildelt: <strong>' + e.full + '</strong> instruktør' + (e.full === 1 ? '' : 'er') + ' og <strong>' + e.trainees + '</strong> føl. Kurset kræver ' + e.required + '.</p>' +
+            (e.helpers_allowed
+                ? '<label class="field"><span>Hjælpere med sikringskursus (fx fundet via Facebook)</span><input type="number" name="helpers" min="0" max="99" value="' + o.helpers + '"></label>'
+                : '<p class="muted small">Kurset tillader ikke hjælpere.</p>') +
+            '<label class="check"><input type="checkbox" name="solo"' + (e.solo_ok ? ' checked' : '') + '> Godkend at føl og hjælpere står alene uden instruktør</label>' +
+            '<p class="muted small solo-help">Føl og hjælpere må kun stå alene, hvis de er mindst 2, og der ikke er en instruktør, der ikke er føl. Godkendelsen nulstilles, hvis tildelingerne eller antallet af hjælpere ændres.</p>' +
+            '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
+        var f = $m.find('form')[0];
+        function sync() {
+            var h = f.helpers ? (+f.helpers.value || 0) : 0, possible = e.full === 0 && e.trainees + h >= 2;
+            f.solo.disabled = !possible; if (!possible) f.solo.checked = false;
+        }
+        $(f).on('input change', '[name=helpers]', sync); sync();
+        $(f).on('submit', function (ev) {
+            ev.preventDefault();
+            A.api('event_staff_set', base({ option_id: o.id, helpers: f.helpers ? f.helpers.value : 0, solo_approved: f.solo.checked }))
+                .done(function () { $m.close(); A.toast('Bemandingen er gemt', 'success'); load(); });
+        });
     });
 
     /* Godkend / afvis et afbud */

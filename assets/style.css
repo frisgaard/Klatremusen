@@ -335,3 +335,7 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 /* Ledige vagter og bemandingsadvarsler */
 .takeovers .take-shift { margin-left: .4rem; }
 .staffing-alert { margin-top: .3rem; font-size: .78rem; color: #b42318; font-weight: 600; }
+.assigned-name.is-helper { color: #475467; font-style: italic; }
+.solo-ok { margin-top: .3rem; font-size: .78rem; color: #067647; font-weight: 600; }
+.solo-warn { margin-top: .3rem; font-size: .78rem; color: #b54708; font-weight: 600; }
+.event-staff { margin-left: .25rem; }
