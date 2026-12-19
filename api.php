@@ -1,6 +1,25 @@
 <?php
 declare(strict_types=1);
 
+// Advarsler og fejl må aldrig blandes ind i JSON-svaret (så ville browseren vise
+// "Kunne ikke kontakte serveren"). De skrives i serverens fejllog i stedet.
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+ob_start();
+register_shutdown_function(static function (): void {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo '{"ok":false,"error":"Der opstod en serverfejl. Prøv igen."}';
+    }
+});
+
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/webauthn.php';
 
@@ -79,14 +98,36 @@ try {
     }
 
     $result = ('action_' . $action)($in, $user);
-    echo json_encode(['ok' => true] + $result, JSON_UNESCAPED_UNICODE);
+    api_respond(['ok' => true] + $result);
 } catch (ApiError $e) {
     http_response_code($e->getCode());
-    echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    api_respond(['ok' => false, 'error' => $e->getMessage()]);
 } catch (Throwable $e) {
     error_log('[klatremusen] ' . $e);
     http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'Der opstod en serverfejl. Prøv igen.'], JSON_UNESCAPED_UNICODE);
+    api_respond(['ok' => false, 'error' => 'Der opstod en serverfejl. Prøv igen.']);
+}
+
+/**
+ * Send JSON-svaret. Uønsket output (fx en PHP-advarsel) kasseres, og ugyldige tegn i ældre
+ * data erstattes, så svaret altid kan læses af browseren.
+ */
+function api_respond(array $data): void
+{
+    $stray = '';
+    while (ob_get_level() > 0) {
+        $stray .= (string)ob_get_clean();
+    }
+    if (trim($stray) !== '') {
+        error_log('[klatremusen] uventet output i API-svar: ' . substr($stray, 0, 500));
+    }
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json === false) {
+        error_log('[klatremusen] json_encode fejlede: ' . json_last_error_msg());
+        http_response_code(500);
+        $json = '{"ok":false,"error":"Der opstod en serverfejl. Prøv igen."}';
+    }
+    echo $json;
 }
 
 /* ---------------------------------------------------------------- helpers */
@@ -485,7 +526,7 @@ function action_get_poll(array $in, array $user): array
             'author_name'      => $poll['author_name'] !== '' ? $poll['author_name'] : $owner,
             'type'             => $poll['type'],
             'kind'             => $poll['kind'],
-            'kind_label'       => POLL_KINDS[$poll['kind']] ?? null,
+            'kind_label'       => $poll['kind'] !== null ? (POLL_KINDS[$poll['kind']] ?? null) : null,
             'category_id'      => $poll['category_id'] !== null ? (int)$poll['category_id'] : null,
             'category_label'   => category_label($poll['category_id']),
             'category_color'   => category_color($poll['category_id']),
