@@ -469,8 +469,8 @@ function action_get_poll(array $in, array $user): array
     $optOut = [];
     foreach ($options as $o) {
         $oid = (int)$o['id'];
-        $cat = $o['category_id'] !== null ? ($cats[(int)$o['category_id']] ?? null) : null;
-        $tMax = $cat && $cat['trainees_max'] !== null ? (int)$cat['trainees_max'] : null;
+        $tg = option_targets($o);
+        $tMax = $tg['trainees_max'];
         $optOut[] = [
             'id'    => $oid,
             'label' => $o['label'],
@@ -483,8 +483,12 @@ function action_get_poll(array $in, array $user): array
             'yes'   => $hidden ? null : ($yes[$oid] ?? 0),
             'maybe' => $hidden ? null : ($maybe[$oid] ?? 0),
             'full'  => $limit !== null && ($yes[$oid] ?? 0) >= $limit,
-            'instructors_wanted' => $cat && $cat['instructors_wanted'] !== null ? (int)$cat['instructors_wanted'] : null,
+            'instructors_wanted' => $tg['instructors_wanted'],
             'trainees_max'       => $tMax,
+            'own_wanted'         => $tg['own_wanted'],
+            'own_max'            => $tg['own_max'],
+            'cat_wanted'         => $tg['cat_wanted'],
+            'cat_max'            => $tg['cat_max'],
             'yes_trainees'       => $hidden ? null : ($yesT[$oid] ?? 0),
             'trainees_full'      => $tMax !== null && ($yesT[$oid] ?? 0) >= $tMax,
             'assigned'           => $assigned[$oid] ?? [],
@@ -1031,18 +1035,17 @@ function action_save_vote(array $in, array $user): array
 /** Et føl kan ikke svare ja på en dato, hvor kursets max antal føl allerede har svaret ja */
 function check_trainee_room(array $poll, array $options, array $votes, int $pid): void
 {
-    $cats = categories_all();
     $trainees = trainee_user_ids();
     $st = db()->prepare('SELECT p.user_id FROM votes v JOIN participants p ON p.id = v.participant_id
                          WHERE v.option_id = ? AND v.value = 2 AND v.participant_id != ? AND p.user_id IS NOT NULL');
     foreach ($options as $o) {
-        $cat = $o['category_id'] !== null ? ($cats[(int)$o['category_id']] ?? null) : null;
-        if ($votes[(int)$o['id']] !== 2 || !$cat || $cat['trainees_max'] === null) {
+        $max = option_targets($o)['trainees_max'];
+        if ($votes[(int)$o['id']] !== 2 || $max === null) {
             continue;
         }
         $st->execute([(int)$o['id'], $pid]);
         $n = count(array_filter($st->fetchAll(PDO::FETCH_COLUMN), fn($uid) => isset($trainees[(int)$uid])));
-        if ($n >= (int)$cat['trainees_max']) {
+        if ($n >= $max) {
             throw new ApiError('Der er ikke plads til flere føl på: ' . option_label($o, $poll['type']), 409);
         }
     }
@@ -1077,6 +1080,22 @@ function action_event_staff_set(array $in, array $user): array
     }
     $approve = in_bool($in, 'solo_approved') === 1;
     $db = db();
+    // Kursets egne bemandingsmål (tom = kursuskategoriens standard)
+    if (array_key_exists('instructors_wanted', $in) || array_key_exists('trainees_max', $in)) {
+        $wanted = in_small_int($in, 'instructors_wanted', 'Ønskede instruktører', 1);
+        $tMax = in_small_int($in, 'trainees_max', 'Max antal føl', 1);
+        $opt['instructors_wanted'] = $wanted;
+        $opt['trainees_max'] = $tMax;
+        $max = option_targets($opt)['trainees_max'];
+        if ($max !== null) {
+            $st = $db->prepare('SELECT COUNT(*) FROM assignments WHERE option_id = ? AND as_trainee = 1');
+            $st->execute([$oid]);
+            if (($n = (int)$st->fetchColumn()) > $max) {
+                throw new ApiError("Der er allerede tildelt $n føl. Fjern nogen, før max sættes til $max.", 422);
+            }
+        }
+        $db->prepare('UPDATE options SET instructors_wanted = ?, trainees_max = ? WHERE id = ?')->execute([$wanted, $tMax, $oid]);
+    }
     if ($helpers !== (int)$opt['helpers']) {
         reset_solo_approval($oid);
         $opt['solo_approved_at'] = null;
@@ -1130,10 +1149,10 @@ function action_assign_set(array $in, array $user): array
     $ids = array_keys($ids);
 
     $trainees = trainee_user_ids();
-    $cat = $opt['category_id'] !== null ? (categories_all()[(int)$opt['category_id']] ?? null) : null;
     $nT = count(array_filter($ids, fn($id) => isset($trainees[$id])));
-    if ($cat && $cat['trainees_max'] !== null && $nT > (int)$cat['trainees_max']) {
-        throw new ApiError('Der må højst være ' . (int)$cat['trainees_max'] . ' føl på ' . $cat['name'] . '.', 422);
+    $max = option_targets($opt)['trainees_max'];
+    if ($max !== null && $nT > $max) {
+        throw new ApiError('Der må højst være ' . $max . ' føl på dette kursus.', 422);
     }
 
     $db = db();
@@ -1839,7 +1858,7 @@ function action_category_save(array $in, array $user): array
     }
     $levels = in_level_ids($in);
     $wanted = in_small_int($in, 'instructors_wanted', 'Ønskede instruktører', 1);
-    $traineesMax = in_small_int($in, 'trainees_max', 'Max antal føl', 0);
+    $traineesMax = in_small_int($in, 'trainees_max', 'Max antal føl', 1);
     $helpers = in_bool($in, 'helpers_allowed') ? 1 : 0;
     $st = db()->prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?');
     $st->execute([$name, $id]);

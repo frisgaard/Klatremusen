@@ -61,9 +61,9 @@ $(function () {
             '<input type="time" name="start" aria-label="Start"> – <input type="time" name="end" aria-label="Slut"></div>' +
             '<span class="muted small">Lad begge felter være tomme for “hele dagen”.</span></fieldset>' +
             '<div class="field-row">' +
-            '<label class="field"><span>Ønskede instruktører</span><input type="number" name="instructors_wanted" min="1" max="99" placeholder="Ikke angivet"></label>' +
-            '<label class="field"><span>Max antal føl</span><input type="number" name="trainees_max" min="0" max="99" placeholder="Ingen grænse"></label></div>' +
-            '<span class="muted small">Antallet af instruktører er et mål, der vises på hver dato. Max antal føl er et loft: når det er nået, kan flere føl ikke svare ja. 0 = ingen føl.</span>' +
+            '<label class="field"><span>Ønskede instruktører</span>' + A.numField('instructors_wanted', null, 'Ikke angivet') + '</label>' +
+            '<label class="field"><span>Max antal føl</span>' + A.numField('trainees_max', null, 'Ingen grænse') + '</label></div>' +
+            '<span class="muted small">Kun hele tal fra 1. Antallet af instruktører er et mål, der vises på hver dato. Max antal føl er et loft: når det er nået, kan flere føl ikke svare ja. Tomt felt = ikke angivet / ingen grænse. Begge kan overskrives for det enkelte kursus under <em>Bemanding</em> på afstemningen.</span>' +
             '<label class="check"><input type="checkbox" name="helpers_allowed"> Hjælpere med sikringskursus tilladt</label>' +
             '<span class="muted small">Mangler kurset instruktører få dage før, efterlyses hjælpere på klubbens Facebook-side. Ellers får administratorer og koordinatorer en advarsel på mail.</span>' +
             '<fieldset class="field"><legend>Kræver instruktørniveauer</legend><div class="checks">' + levels + '</div>' +

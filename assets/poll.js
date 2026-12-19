@@ -203,7 +203,8 @@ $(function () {
                     o.yes_trainees + '/' + o.trainees_max + '</span>' : '<span class="muted">Ingen føl</span>');
             }
         }
-        return '<div class="staffing">' + parts.join('') + '</div>';
+        var own = o.own_wanted != null || o.own_max != null;
+        return '<div class="staffing' + (own ? ' is-own' : '') + '"' + (own ? ' title="Overskrevet for dette kursus"' : '') + '>' + parts.join('') + (own ? '<span class="own-mark">✎</span>' : '') + '</div>';
     }
 
     function traineeLocked(o) {
@@ -439,6 +440,10 @@ $(function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0], e = o.event;
         var $m = A.modal('Bemanding – ' + A.optionLabel(o, data.poll.type), '<form class="stack">' +
             '<p>Tildelt: <strong>' + e.full + '</strong> instruktør' + (e.full === 1 ? '' : 'er') + ' og <strong>' + e.trainees + '</strong> føl. Kurset kræver ' + e.required + '.</p>' +
+            '<fieldset class="field"><legend>Bemandingsmål for dette kursus</legend><div class="field-row">' +
+            '<label class="field"><span>Ønskede instruktører</span>' + A.numField('instructors_wanted', o.own_wanted, 'Standard: ' + (o.cat_wanted != null ? o.cat_wanted : 'ikke angivet')) + '</label>' +
+            '<label class="field"><span>Max antal føl</span>' + A.numField('trainees_max', o.own_max, 'Standard: ' + (o.cat_max != null ? o.cat_max : 'ingen grænse')) + '</label></div>' +
+            '<span class="muted small">Kun hele tal fra 1. Lad feltet være tomt for at bruge kursuskategoriens standard (' + esc(o.category_label || 'ingen kategori') + ').</span></fieldset>' +
             (e.helpers_allowed
                 ? '<label class="field"><span>Hjælpere med sikringskursus (fx fundet via Facebook)</span><input type="number" name="helpers" min="0" max="99" value="' + o.helpers + '"></label>'
                 : '<p class="muted small">Kurset tillader ikke hjælpere.</p>') +
@@ -453,7 +458,8 @@ $(function () {
         $(f).on('input change', '[name=helpers]', sync); sync();
         $(f).on('submit', function (ev) {
             ev.preventDefault();
-            A.api('event_staff_set', base({ option_id: o.id, helpers: f.helpers ? f.helpers.value : 0, solo_approved: f.solo.checked }))
+            A.api('event_staff_set', base({ option_id: o.id, helpers: f.helpers ? f.helpers.value : 0, solo_approved: f.solo.checked,
+                instructors_wanted: f.instructors_wanted.value, trainees_max: f.trainees_max.value }))
                 .done(function () { $m.close(); A.toast('Bemandingen er gemt', 'success'); load(); });
         });
     });

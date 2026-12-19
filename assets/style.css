@@ -341,3 +341,5 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 .event-staff { margin-left: .25rem; }
 .badge-draft { background: #f2f4f7; color: #344054; border: 1px dashed #98a2b3; }
 .schedule-head .published { color: #067647; }
+.staffing .own-mark { color: #6941c6; font-size: .75rem; margin-left: .15rem; }
+input.num-from-1 { max-width: 8rem; }

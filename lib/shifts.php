@@ -172,7 +172,7 @@ function upcoming_events(): array
 function event_staffing(array $o): array
 {
     $cat = $o['category_id'] !== null ? (categories_all()[(int)$o['category_id']] ?? null) : null;
-    $required = $cat && $cat['instructors_wanted'] !== null ? (int)$cat['instructors_wanted'] : 1;
+    $required = option_targets($o)['instructors_wanted'] ?? 1;
     $st = db()->prepare("SELECT a.user_id FROM assignments a WHERE a.option_id = ? AND a.user_id NOT IN
         (SELECT c.user_id FROM assignment_cancellations c WHERE c.option_id = a.option_id AND c.status = 'pending')");
     $st->execute([$o['id']]);

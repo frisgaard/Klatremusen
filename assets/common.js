@@ -177,7 +177,21 @@ window.klatremusen = (function ($) {
         });
     }
 
+    /**
+     * Talfelter, der kun tager hele tal fra 1 og opefter (class="num-from-1"). Alt andet end
+     * cifre fjernes, mens der skrives, og et nul forrest fjernes. Tomt felt er tilladt.
+     */
+    function numField(name, value, placeholder) {
+        return '<input type="text" class="num-from-1" name="' + name + '" inputmode="numeric" pattern="[1-9][0-9]?" maxlength="2" autocomplete="off"' +
+            ' title="Et helt tal fra 1 til 99" value="' + (value != null ? esc(String(value)) : '') + '" placeholder="' + esc(placeholder || '') + '">';
+    }
+    $(document).on('input', 'input.num-from-1', function () {
+        var v = this.value.replace(/\D+/g, '').replace(/^0+/, '').slice(0, 2);
+        if (v !== this.value) this.value = v;
+    });
+
     return {
+        numField: numField,
         webauthnSupported: webauthnSupported, webauthnCreate: webauthnCreate, webauthnGet: webauthnGet,
         webauthnError: webauthnError,
         esc: esc, richText: richText, parseDate: parseDate, ymd: ymd, fmtDate: fmtDate, fmtTime: fmtTime,

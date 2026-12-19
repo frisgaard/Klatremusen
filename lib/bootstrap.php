@@ -142,6 +142,24 @@ function category_color($id): string
     return categories_all()[(int)$id]['color'] ?? 'gray';
 }
 
+/**
+ * Bemandingsmål for et kursus (en dato): kursets egne værdier, hvis de er sat, ellers kategoriens.
+ * Returnerer de gældende værdier samt kursets egne og kategoriens hver for sig.
+ */
+function option_targets(array $o): array
+{
+    $cat = ($o['category_id'] ?? null) !== null ? (categories_all()[(int)$o['category_id']] ?? null) : null;
+    $int = fn($v) => $v !== null && $v !== '' ? (int)$v : null;
+    $catW = $cat ? $int($cat['instructors_wanted']) : null;
+    $catT = $cat ? $int($cat['trainees_max']) : null;
+    $ownW = $int($o['instructors_wanted'] ?? null);
+    $ownT = $int($o['trainees_max'] ?? null);
+    return [
+        'instructors_wanted' => $ownW ?? $catW, 'trainees_max' => $ownT ?? $catT,
+        'own_wanted' => $ownW, 'own_max' => $ownT, 'cat_wanted' => $catW, 'cat_max' => $catT,
+    ];
+}
+
 /** [start, slut] for kategoriens standardtidsrum, eller [null, null] (= hele dagen) */
 function category_default_times($id): array
 {
@@ -217,6 +235,21 @@ function migrate(PDO $pdo): void
     if ($version < 12) {
         migrate_v12($pdo);
     }
+    if ($version < 13) {
+        migrate_v13($pdo);
+    }
+}
+
+/** v13: ønskede instruktører og max antal føl kan overskrives for det enkelte kursus (dato) */
+function migrate_v13(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE options ADD COLUMN instructors_wanted INTEGER;
+        ALTER TABLE options ADD COLUMN trainees_max INTEGER;
+        PRAGMA user_version = 13;
+    SQL);
+    $pdo->commit();
 }
 
 /**
