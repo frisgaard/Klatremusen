@@ -85,6 +85,21 @@ page_header(APP_NAME, 'page-home');
 </section>
 <?php endif; ?>
 
+<?php if (is_staff($user) && ($pending = pending_cancellations())): ?>
+<section class="card highlight">
+    <h2>⏳ Afbud der venter på godkendelse <span class="muted">(<?= count($pending) ?>)</span></h2>
+    <p class="muted small">Afbud senere end <?= CANCEL_NOTICE_DAYS ?> dage før vagten skal godkendes. Åbn afstemningen for at godkende eller afvise.</p>
+    <div class="table-scroll"><table class="list pending-table"><thead><tr><th>Vagt</th><th>Afstemning</th><th>Hvem</th><th>Begrundelse</th><th>Sendt</th></tr></thead><tbody>
+    <?php foreach ($pending as $c): ?>
+        <tr><td><?= h($c['date'] . ($c['start_time'] ? ' ' . $c['start_time'] . ($c['end_time'] ? '–' . $c['end_time'] : '') : '')) ?></td>
+            <td><a href="poll.php?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
+            <td><?= h($c['name']) ?></td><td><?= h($c['reason'] ?: '–') ?></td>
+            <td class="muted small"><?= h(substr($c['created_at'], 0, 16)) ?></td></tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
+</section>
+<?php endif; ?>
+
 <section class="card">
     <h2>Åbne afstemninger</h2>
     <?php if ($open): poll_table($open, true); else: ?>

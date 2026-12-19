@@ -59,7 +59,7 @@ $(function () {
                         return '<tr><td>' + esc(A.fmtDate(c.date, true)) + '</td><td>' + esc(time(c)) + '</td>' +
                             '<td>' + (c.category ? '<span class="cat-pill cat-' + esc(c.color) + '">' + esc(c.category) + '</span>' : '') + '</td>' +
                             '<td><a href="poll.php?id=' + encodeURIComponent(c.poll_id) + '">' + esc(c.title) + '</a>' + (c.closed ? ' <span class="badge badge-muted">Lukket</span>' : '') + '</td>' +
-                            '<td>' + c.answers + '</td><td>' + c.assigned + (c.cancellations ? ' <span class="badge badge-cancelled">' + c.cancellations + ' afbud</span>' : '') + '</td>' +
+                            '<td>' + c.answers + '</td><td>' + c.assigned + (c.cancellations ? ' <span class="badge badge-cancelled">' + c.cancellations + ' afbud</span>' : '') + (c.pending ? ' <span class="badge badge-pending">' + c.pending + ' venter</span>' : '') + '</td>' +
                             '<td class="small">' + (c.deadline ? esc(A.fmtDateTime(c.deadline)) : '–') + '</td>' +
                             '<td class="small">' + (c.assign_date ? esc(A.fmtDate(c.assign_date)) : '–') + '</td></tr>';
                     }).join('') + '</tbody></table></div>';

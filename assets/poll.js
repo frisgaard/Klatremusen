@@ -105,9 +105,35 @@ $(function () {
         if (!mine.length) return '';
         return '<section class="banner banner-ok my-assignments"><div>📌 <strong>Du er tildelt' + (data.me.trainee ? ' som føl' : '') + ':</strong>' +
             '<ul class="assignment-list">' + mine.map(function (o) {
+                var own = ownCancellation(o);
                 return '<li><span>' + esc(A.optionLabel(o, data.poll.type)) + '</span>' +
-                    (o.past ? '' : ' <button type="button" class="btn btn-tiny btn-danger cancel-assignment" data-opt="' + o.id + '">Meld fra</button>') + '</li>';
+                    (own && own.status === 'pending' ? ' <span class="badge badge-pending">⏳ Afbud venter på godkendelse</span>'
+                        : (own && own.status === 'rejected' ? ' <span class="badge badge-cancelled">Afbud afvist</span>' : '') +
+                          (o.past ? '' : ' <button type="button" class="btn btn-tiny btn-danger cancel-assignment" data-opt="' + o.id + '">Meld fra</button>')) + '</li>';
             }).join('') + '</ul></div></section>';
+    }
+
+    /** Den indloggede brugers seneste afbud på en dato */
+    function ownCancellation(o) {
+        var mine = o.cancellations.filter(function (c) { return c.user_id === data.me.id; });
+        return mine.length ? mine[mine.length - 1] : null;
+    }
+
+    function daysUntil(date) {
+        var d = A.parseDate(date), t = new Date(); t.setHours(0, 0, 0, 0);
+        return Math.round((d - t) / 86400000);
+    }
+
+    function cancellationHtml(c) {
+        var tip = esc((c.status === 'pending' ? 'Bad om at melde fra ' : 'Meldte fra ') + A.fmtDateTime(c.created_at) + (c.reason ? ': ' + c.reason : '') +
+            (c.decided_by ? ' – ' + (c.status === 'rejected' ? 'afvist' : 'godkendt') + ' af ' + c.decided_by : ''));
+        if (c.status === 'pending') {
+            return '<div class="cancelled-name is-pending" title="' + tip + '">⏳ ' + esc(c.name) + ' vil melde fra' +
+                (data.can_approve ? '<div class="decide"><button type="button" class="btn btn-tiny decide-cancel" data-id="' + c.id + '" data-approve="1">Godkend</button>' +
+                    '<button type="button" class="btn btn-tiny decide-cancel" data-id="' + c.id + '" data-approve="0">Afvis</button></div>' : '') + '</div>';
+        }
+        if (c.status === 'rejected') return '<div class="cancelled-name is-rejected" title="' + tip + '">' + esc(c.name) + ': afbud afvist</div>';
+        return '<div class="cancelled-name" title="' + tip + '">⚠ ' + esc(c.name) + ' meldte fra</div>';
     }
 
     function isAssigned(o, userId) {
@@ -197,10 +223,7 @@ $(function () {
                 data.options.forEach(function (o) {
                     h += '<td class="' + colCls(o) + '">' + o.assigned.map(function (a) {
                         return '<div class="assigned-name' + (a.trainee ? ' is-trainee' : '') + '">' + esc(a.name) + (a.trainee ? ' <span class="badge badge-trainee">føl</span>' : '') + '</div>';
-                    }).join('') + o.cancellations.map(function (c) {
-                        return '<div class="cancelled-name" title="' + esc('Meldte fra ' + A.fmtDateTime(c.created_at) + (c.reason ? ': ' + c.reason : '')) + '">⚠ ' +
-                            esc(c.name) + ' meldte fra</div>';
-                    }).join('') +
+                    }).join('') + o.cancellations.map(cancellationHtml).join('') +
                         (data.can_manage ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') + '</td>';
                 });
                 h += '</tr>';
@@ -335,17 +358,33 @@ $(function () {
     /* Meld fra en tildelt vagt */
     $app.on('click', '.cancel-assignment', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
+        var late = o.date && daysUntil(o.date) < data.cancel_notice_days;
         var $m = A.modal('Meld fra', '<form class="stack">' +
             '<p>Vil du melde fra vagten <strong>' + esc(A.optionLabel(o, data.poll.type)) + '</strong>?</p>' +
-            '<p class="muted small">Du fjernes fra vagten, dit svar på datoen ændres til nej, og arrangøren får besked, så en anden kan tildeles.</p>' +
+            (late
+                ? '<div class="alert">Der er under ' + data.cancel_notice_days + ' dage til vagten, så dit afbud skal <strong>godkendes af en administrator eller koordinator</strong>. ' +
+                  'Du er stadig tildelt vagten, indtil afbuddet er godkendt.</div>'
+                : '<p class="muted small">Du fjernes fra vagten, dit svar på datoen ændres til nej, og arrangøren får besked, så en anden kan tildeles.</p>') +
             '<label class="field"><span>Begrundelse (valgfri)</span><textarea name="reason" rows="2" maxlength="500"></textarea></label>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Fortryd</button>' +
-            '<button type="submit" class="btn btn-danger">Meld fra</button></div></form>');
+            '<button type="submit" class="btn btn-danger">' + (late ? 'Send afbud til godkendelse' : 'Meld fra') + '</button></div></form>');
         $m.find('form').on('submit', function (e) {
             e.preventDefault();
             A.api('assign_cancel', base({ option_id: o.id, reason: this.reason.value }))
-                .done(function () { $m.close(); A.toast('Du har meldt fra vagten', 'success'); editing = null; load(); });
+                .done(function (r) {
+                    $m.close();
+                    A.toast(r.pending ? 'Dit afbud er sendt til godkendelse' : 'Du har meldt fra vagten', 'success');
+                    editing = null; load();
+                });
         });
+    });
+
+    /* Godkend / afvis et sent afbud */
+    $app.on('click', '.decide-cancel', function () {
+        var approve = $(this).data('approve') === 1;
+        if (!confirm(approve ? 'Godkend afbuddet? Personen fjernes fra vagten.' : 'Afvis afbuddet? Personen forbliver tildelt vagten.')) return;
+        A.api('cancel_decide', { cancellation_id: $(this).data('id'), approve: approve })
+            .done(function () { A.toast(approve ? 'Afbuddet er godkendt' : 'Afbuddet er afvist', 'success'); load(); });
     });
 
     /* Tildel instruktører og føl til en dato */
@@ -365,8 +404,9 @@ $(function () {
                 return '<label class="check"><input type="checkbox" name="uid" value="' + pt.user_id + '" data-trainee="' + (pt.trainee ? 1 : 0) + '"' +
                     (isAssigned(o, pt.user_id) ? ' checked' : '') + '> <i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i> ' +
                     esc(pt.name) + (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') +
-                    o.cancellations.filter(function (c) { return c.user_id === pt.user_id; }).map(function (c) {
-                        return ' <span class="badge badge-cancelled" title="' + esc(c.reason || '') + '">meldte fra ' + esc(A.fmtDateTime(c.created_at)) + '</span>';
+                    o.cancellations.filter(function (c) { return c.user_id === pt.user_id && c.status !== 'rejected'; }).map(function (c) {
+                        return ' <span class="badge ' + (c.status === 'pending' ? 'badge-pending' : 'badge-cancelled') + '" title="' + esc(c.reason || '') + '">' +
+                            (c.status === 'pending' ? 'vil melde fra' : 'meldte fra') + ' ' + esc(A.fmtDateTime(c.created_at)) + '</span>';
                     }).join('') + '</label>';
             }).join('') + '</div>' +
             '<p class="assign-count small"></p>' +

@@ -38,6 +38,11 @@ const CATEGORY_COLORS = [
     'teal' => 'Turkis', 'red' => 'Rød', 'yellow' => 'Gul', 'gray' => 'Grå',
 ];
 
+/** Afbud senere end så mange dage før vagten skal godkendes af en administrator eller koordinator */
+if (!defined('CANCEL_NOTICE_DAYS')) {
+    define('CANCEL_NOTICE_DAYS', 7);
+}
+
 const POLL_KINDS = [
     'suggest' => 'Forslag til datoer',
     'fixed'   => 'Fast kursus i vagtplan',
@@ -177,6 +182,23 @@ function migrate(PDO $pdo): void
     if ($version < 8) {
         migrate_v8($pdo);
     }
+    if ($version < 9) {
+        migrate_v9($pdo);
+    }
+}
+
+/** v9: sene afbud skal godkendes – status pending / approved / rejected */
+function migrate_v9(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE assignment_cancellations ADD COLUMN status TEXT NOT NULL DEFAULT 'approved';
+        ALTER TABLE assignment_cancellations ADD COLUMN decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE assignment_cancellations ADD COLUMN decided_at TEXT;
+        CREATE INDEX IF NOT EXISTS idx_cancellations_status ON assignment_cancellations(status);
+        PRAGMA user_version = 9;
+    SQL);
+    $pdo->commit();
 }
 
 /** v8: afbud – en tildelt instruktør eller et føl melder fra en vagt */

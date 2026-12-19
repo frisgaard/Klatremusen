@@ -171,6 +171,15 @@ function is_trainee(int $userId): bool
     return isset(trainee_user_ids()[$userId]);
 }
 
+/** Ventende afbud til forsiden for administratorer og koordinatorer */
+function pending_cancellations(): array
+{
+    return db()->query("SELECT c.id, c.reason, c.created_at, u.name, p.id AS poll_id, p.title, o.date, o.start_time, o.end_time
+                        FROM assignment_cancellations c JOIN users u ON u.id = c.user_id
+                        JOIN options o ON o.id = c.option_id JOIN polls p ON p.id = o.poll_id
+                        WHERE c.status = 'pending' ORDER BY o.date, o.start_time")->fetchAll();
+}
+
 function can_manage_poll(array $poll, ?array $u): bool
 {
     if (!$u) {
