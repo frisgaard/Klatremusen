@@ -59,6 +59,7 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
 - **Arrangørpanel** for ejeren og administratorer: redigér titel og indstillinger, tilføj eller slet muligheder, slet svar og kommentarer
+- **Kladde og færdigmelding:** en ny afstemning er en **kladde**, som kun administratorer og koordinatorer kan se. Når den er klar, trykker en administrator eller koordinator **📣 Meld færdig** på afstemningen – eller melder en hel **vagtplan** færdig på vagtplansiden, så alle dens kladder bliver synlige på én gang. Derefter får alle brugere med de krævede instruktørniveauer **én samlet mail** med de afstemninger, der er klar til dem (titel, datoer, svarfrist og link). Kurser, der lægges i en vagtplan efter færdigmeldingen, er kladder, indtil de meldes færdige enkeltvis eller med *Meld N nye færdig*. Afstemninger, der fandtes før opdateringen, regnes som færdigmeldte
 - **Sletning af afstemninger:** administratorer og koordinatorer (også dem, der ikke har oprettet den) kan slette en afstemning, så længe **ingen har svaret** på den. Når der er svar, kan den kun lukkes
 - **Vælg endeligt tidspunkt** og luk afstemningen → deltagerne kan hente en **.ics-kalenderfil**
 - **Skjulte resultater** (kun arrangøren ser svarene)

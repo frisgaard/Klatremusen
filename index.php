@@ -11,7 +11,7 @@ $select = 'SELECT p.*, (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.
            FROM polls p LEFT JOIN users ou ON ou.id = p.owner_id';
 
 // Almindelige brugere ser kun afstemninger, hvor de har alle krævede niveauer.
-$restrict = is_staff($user) ? '' : ' AND ' . POLL_COVERABLE_SQL;
+$restrict = is_staff($user) ? '' : ' AND ' . POLL_VISIBLE_SQL;
 $rp = is_staff($user) ? [] : [$uid];
 
 $st = db()->prepare("$select WHERE p.owner_id = ? ORDER BY p.created_at DESC");
@@ -40,6 +40,9 @@ if (is_site_admin($user)) {
 
 function poll_status(array $p): string
 {
+    if ($p['published_at'] === null) {
+        return '<span class="badge badge-draft">Kladde</span>';
+    }
     if ($p['closed']) {
         return '<span class="badge badge-muted">Afsluttet</span>';
     }
