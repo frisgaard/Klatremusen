@@ -103,8 +103,11 @@ $(function () {
     function renderMyAssignments() {
         var mine = data.options.filter(function (o) { return isAssigned(o, data.me.id); });
         if (!mine.length) return '';
-        return '<section class="banner banner-ok"><div>📌 <strong>Du er tildelt' + (data.me.trainee ? ' som føl' : '') + ':</strong> ' +
-            mine.map(function (o) { return esc(A.optionLabel(o, data.poll.type)); }).join(' · ') + '</div></section>';
+        return '<section class="banner banner-ok my-assignments"><div>📌 <strong>Du er tildelt' + (data.me.trainee ? ' som føl' : '') + ':</strong>' +
+            '<ul class="assignment-list">' + mine.map(function (o) {
+                return '<li><span>' + esc(A.optionLabel(o, data.poll.type)) + '</span>' +
+                    (o.past ? '' : ' <button type="button" class="btn btn-tiny btn-danger cancel-assignment" data-opt="' + o.id + '">Meld fra</button>') + '</li>';
+            }).join('') + '</ul></div></section>';
     }
 
     function isAssigned(o, userId) {
@@ -189,11 +192,14 @@ $(function () {
                     (p.allow_maybe && o.maybe ? '<span class="sum-maybe"> (+' + o.maybe + ')</span>' : '') + '</td>';
             });
             h += '</tr>';
-            if (data.can_manage || data.options.some(function (o) { return o.assigned.length; })) {
+            if (data.can_manage || data.options.some(function (o) { return o.assigned.length || o.cancellations.length; })) {
                 h += '<tr class="assign-row"><th class="name-col small muted">Tildelt</th>';
                 data.options.forEach(function (o) {
                     h += '<td class="' + colCls(o) + '">' + o.assigned.map(function (a) {
                         return '<div class="assigned-name' + (a.trainee ? ' is-trainee' : '') + '">' + esc(a.name) + (a.trainee ? ' <span class="badge badge-trainee">føl</span>' : '') + '</div>';
+                    }).join('') + o.cancellations.map(function (c) {
+                        return '<div class="cancelled-name" title="' + esc('Meldte fra ' + A.fmtDateTime(c.created_at) + (c.reason ? ': ' + c.reason : '')) + '">⚠ ' +
+                            esc(c.name) + ' meldte fra</div>';
                     }).join('') +
                         (data.can_manage ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') + '</td>';
                 });
@@ -326,6 +332,22 @@ $(function () {
     $app.on('click', '.copy', function () { A.copy(shareUrl()); });
     $app.on('focus', '.copy-field input', function () { this.select(); });
 
+    /* Meld fra en tildelt vagt */
+    $app.on('click', '.cancel-assignment', function () {
+        var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
+        var $m = A.modal('Meld fra', '<form class="stack">' +
+            '<p>Vil du melde fra vagten <strong>' + esc(A.optionLabel(o, data.poll.type)) + '</strong>?</p>' +
+            '<p class="muted small">Du fjernes fra vagten, dit svar på datoen ændres til nej, og arrangøren får besked, så en anden kan tildeles.</p>' +
+            '<label class="field"><span>Begrundelse (valgfri)</span><textarea name="reason" rows="2" maxlength="500"></textarea></label>' +
+            '<div class="form-actions"><button type="button" class="btn modal-close">Fortryd</button>' +
+            '<button type="submit" class="btn btn-danger">Meld fra</button></div></form>');
+        $m.find('form').on('submit', function (e) {
+            e.preventDefault();
+            A.api('assign_cancel', base({ option_id: o.id, reason: this.reason.value }))
+                .done(function () { $m.close(); A.toast('Du har meldt fra vagten', 'success'); editing = null; load(); });
+        });
+    });
+
     /* Tildel instruktører og føl til en dato */
     $app.on('click', '.assign', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
@@ -342,7 +364,10 @@ $(function () {
                 var v = pt.votes[o.id] || 0;
                 return '<label class="check"><input type="checkbox" name="uid" value="' + pt.user_id + '" data-trainee="' + (pt.trainee ? 1 : 0) + '"' +
                     (isAssigned(o, pt.user_id) ? ' checked' : '') + '> <i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i> ' +
-                    esc(pt.name) + (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') + '</label>';
+                    esc(pt.name) + (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') +
+                    o.cancellations.filter(function (c) { return c.user_id === pt.user_id; }).map(function (c) {
+                        return ' <span class="badge badge-cancelled" title="' + esc(c.reason || '') + '">meldte fra ' + esc(A.fmtDateTime(c.created_at)) + '</span>';
+                    }).join('') + '</label>';
             }).join('') + '</div>' +
             '<p class="assign-count small"></p>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');

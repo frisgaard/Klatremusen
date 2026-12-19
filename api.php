@@ -20,7 +20,7 @@ const ACTIONS = [
     'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
     'schedules_list' => 'staff', 'schedule_create' => 'staff', 'schedule_delete' => 'staff', 'check_conflicts' => 'staff',
-    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
+    'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
     'account_get' => 'enroll', 'account_update' => 'ok', 'account_password' => 'ok',
@@ -373,6 +373,22 @@ function action_get_poll(array $in, array $user): array
         ];
     }
 
+    // Afbud: arrangøren ser alle, den enkelte kun sine egne
+    $cancelled = [];
+    $st = $db->prepare('SELECT c.option_id, c.user_id, c.reason, c.created_at, c.as_trainee, u.name FROM assignment_cancellations c
+                        JOIN options o ON o.id = c.option_id JOIN users u ON u.id = c.user_id
+                        WHERE o.poll_id = ? ORDER BY c.created_at');
+    $st->execute([$poll['id']]);
+    foreach ($st->fetchAll() as $c) {
+        if (!$manage && (int)$c['user_id'] !== (int)$user['id']) {
+            continue;
+        }
+        $cancelled[(int)$c['option_id']][] = [
+            'user_id' => (int)$c['user_id'], 'name' => $c['name'], 'reason' => $c['reason'],
+            'created_at' => $c['created_at'], 'trainee' => (bool)$c['as_trainee'],
+        ];
+    }
+
     $limit = $poll['limit_per_option'] !== null ? (int)$poll['limit_per_option'] : null;
     $cats = categories_all();
     $optOut = [];
@@ -397,6 +413,8 @@ function action_get_poll(array $in, array $user): array
             'yes_trainees'       => $hidden ? null : ($yesT[$oid] ?? 0),
             'trainees_full'      => $tMax !== null && ($yesT[$oid] ?? 0) >= $tMax,
             'assigned'           => $assigned[$oid] ?? [],
+            'cancellations'      => $cancelled[$oid] ?? [],
+            'past'               => $o['date'] !== null && $o['date'] < date('Y-m-d'),
         ];
     }
 
@@ -645,7 +663,8 @@ function action_schedules_list(array $in, array $user): array
     $rows = db()->query("SELECT p.id, p.title, p.schedule_id, p.closed, p.deadline, p.assign_date, o.id AS option_id,
                 o.date, o.start_time, o.end_time, p.category_id,
                 (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers,
-                (SELECT COUNT(*) FROM assignments a WHERE a.option_id = o.id) AS assigned
+                (SELECT COUNT(*) FROM assignments a WHERE a.option_id = o.id) AS assigned,
+                (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id) AS cancellations
             FROM polls p JOIN options o ON o.poll_id = p.id
             WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time")->fetchAll();
     foreach ($rows as $r) {
@@ -653,6 +672,7 @@ function action_schedules_list(array $in, array $user): array
             'poll_id' => $r['id'], 'title' => $r['title'], 'date' => $r['date'], 'start' => $r['start_time'], 'end' => $r['end_time'],
             'category' => category_label($r['category_id']), 'color' => category_color($r['category_id']),
             'answers' => (int)$r['answers'], 'assigned' => (int)$r['assigned'], 'closed' => (bool)$r['closed'],
+            'cancellations' => (int)$r['cancellations'],
             'deadline' => $r['deadline'], 'assign_date' => $r['assign_date'],
         ];
     }
@@ -969,6 +989,53 @@ function action_assign_set(array $in, array $user): array
         throw $e;
     }
     touch_poll($poll['id']);
+    return [];
+}
+
+/**
+ * En tildelt bruger melder fra en vagt. Tildelingen fjernes, svaret på datoen bliver "nej",
+ * afbuddet gemmes, og arrangøren får besked på mail (hvis mail er sat op).
+ */
+function action_assign_cancel(array $in, array $user): array
+{
+    $poll = load_poll_for($in, $user);
+    $oid = (int)($in['option_id'] ?? 0);
+    $reason = in_str($in, 'reason', 500, 'Begrundelse');
+    $st = db()->prepare('SELECT a.as_trainee, o.* FROM assignments a JOIN options o ON o.id = a.option_id
+                         WHERE a.option_id = ? AND a.user_id = ? AND o.poll_id = ?');
+    $st->execute([$oid, $user['id'], $poll['id']]);
+    $row = $st->fetch();
+    if (!$row) {
+        throw new ApiError('Du er ikke tildelt denne vagt.', 404);
+    }
+    if ($row['date'] !== null && $row['date'] < date('Y-m-d')) {
+        throw new ApiError('Vagten er overstået.', 409);
+    }
+    $db = db();
+    $db->beginTransaction();
+    try {
+        $db->prepare('DELETE FROM assignments WHERE option_id = ? AND user_id = ?')->execute([$oid, $user['id']]);
+        $db->prepare('INSERT INTO assignment_cancellations (option_id, user_id, as_trainee, reason, created_at) VALUES (?,?,?,?,?)')
+           ->execute([$oid, $user['id'], (int)$row['as_trainee'], $reason, now()]);
+        $db->prepare('UPDATE votes SET value = 0 WHERE option_id = ? AND participant_id IN
+                      (SELECT id FROM participants WHERE poll_id = ? AND user_id = ?)')->execute([$oid, $poll['id'], $user['id']]);
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    touch_poll($poll['id']);
+
+    if ($poll['owner_id'] !== null) {
+        $owner = db()->prepare('SELECT email, name FROM users WHERE id = ?');
+        $owner->execute([$poll['owner_id']]);
+        if (($o = $owner->fetch()) && (int)$poll['owner_id'] !== (int)$user['id']) {
+            send_mail($o['email'], 'Afbud: ' . $poll['title'],
+                "Hej {$o['name']}\n\n{$user['name']} har meldt fra vagten " . option_label($row, $poll['type']) . ' i "' . $poll['title'] . '".'
+                . ($reason !== '' ? "\n\nBegrundelse: $reason" : '')
+                . "\n\nTildel en anden her: " . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
+        }
+    }
     return [];
 }
 

@@ -320,3 +320,9 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 .schedule-head h2 { margin: 0; }
 .schedule.is-past { opacity: .75; }
 .poll-head h1 .cat-pill { vertical-align: middle; font-size: .9rem; }
+
+/* ---------- Afbud ---------- */
+.cancelled-name { color: #b91c1c; font-size: .78rem; white-space: nowrap; margin-bottom: 3px; }
+.badge-cancelled { background: #fee2e2; color: #991b1b; }
+.assignment-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.assignment-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

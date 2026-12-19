@@ -174,6 +174,28 @@ function migrate(PDO $pdo): void
     if ($version < 7) {
         migrate_v7($pdo);
     }
+    if ($version < 8) {
+        migrate_v8($pdo);
+    }
+}
+
+/** v8: afbud – en tildelt instruktør eller et føl melder fra en vagt */
+function migrate_v8(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        CREATE TABLE IF NOT EXISTS assignment_cancellations (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            option_id  INTEGER NOT NULL REFERENCES options(id) ON DELETE CASCADE,
+            user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            as_trainee INTEGER NOT NULL DEFAULT 0,
+            reason     TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_cancellations_option ON assignment_cancellations(option_id);
+        PRAGMA user_version = 8;
+    SQL);
+    $pdo->commit();
 }
 
 /**
