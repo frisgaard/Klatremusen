@@ -70,6 +70,9 @@ const POLL_COVERABLE_SQL = 'NOT EXISTS (
       AND cl.level_id NOT IN (' . USER_EFFECTIVE_LEVELS_SQL . ')
 )';
 
+/** Almindelige brugere ser kun færdigmeldte afstemninger, som de kan dække (alias p, brugerens id som parameter) */
+const POLL_VISIBLE_SQL = 'p.published_at IS NOT NULL AND ' . POLL_COVERABLE_SQL;
+
 function can_view_poll(array $poll, ?array $u): bool
 {
     if (!$u) {
@@ -78,7 +81,7 @@ function can_view_poll(array $poll, ?array $u): bool
     if ($u['role'] !== 'user') {
         return true;
     }
-    $st = db()->prepare('SELECT 1 FROM polls p WHERE p.id = ? AND ' . POLL_COVERABLE_SQL);
+    $st = db()->prepare('SELECT 1 FROM polls p WHERE p.id = ? AND ' . POLL_VISIBLE_SQL);
     $st->execute([$poll['id'], $u['id']]);
     return (bool)$st->fetchColumn();
 }

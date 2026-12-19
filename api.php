@@ -39,6 +39,7 @@ const ACTIONS = [
     'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
     'schedules_list' => 'staff', 'schedule_create' => 'staff', 'schedule_delete' => 'staff', 'check_conflicts' => 'staff',
+    'poll_publish' => 'staff', 'schedule_publish' => 'staff',
     'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'event_staff_set' => 'staff', 'cancel_takeover' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
@@ -175,6 +176,16 @@ function require_manage(array $poll, array $user): void
     if (!can_manage_poll($poll, $user)) {
         throw new ApiError('Kun arrangøren eller en administrator kan gøre dette.', 403);
     }
+}
+
+function user_name_by_id(?int $id): ?string
+{
+    if ($id === null) {
+        return null;
+    }
+    $st = db()->prepare('SELECT name FROM users WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetchColumn() ?: null;
 }
 
 function find_user(int $id): array
@@ -532,6 +543,8 @@ function action_get_poll(array $in, array $user): array
             'category_color'   => category_color($poll['category_id']),
             'schedule'         => $schedule,
             'assign_date'      => $poll['assign_date'],
+            'published_at'     => $poll['published_at'],
+            'published_by'     => user_name_by_id($poll['published_by'] !== null ? (int)$poll['published_by'] : null),
             'allow_maybe'      => (bool)$poll['allow_maybe'],
             'hide_results'     => (bool)$poll['hide_results'],
             'limit_per_option' => $limit,
@@ -547,6 +560,7 @@ function action_get_poll(array $in, array $user): array
         'can_manage'     => $manage,
         'can_approve'    => is_staff($user),
         'can_delete'     => is_staff($user) && poll_answer_count($poll['id']) === 0,
+        'can_publish'    => is_staff($user) && $poll['published_at'] === null,
         'cancel_notice_days' => CANCEL_NOTICE_DAYS,
         'results_hidden' => $hidden,
         'own'            => $own ? ['id' => (int)$own['id']] : null,
@@ -731,7 +745,7 @@ function action_schedules_list(array $in, array $user): array
     $schedules = db()->query('SELECT s.*, u.name AS created_by_name FROM schedules s LEFT JOIN users u ON u.id = s.created_by
                               ORDER BY s.start_date, s.period_type DESC, s.name')->fetchAll();
     $courses = [];
-    $rows = db()->query("SELECT p.id, p.title, p.schedule_id, p.closed, p.deadline, p.assign_date, o.id AS option_id,
+    $rows = db()->query("SELECT p.id, p.title, p.schedule_id, p.closed, p.deadline, p.assign_date, p.published_at, o.id AS option_id,
                 o.date, o.start_time, o.end_time, p.category_id,
                 (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers,
                 (SELECT COUNT(*) FROM assignments a WHERE a.option_id = o.id) AS assigned,
@@ -745,7 +759,7 @@ function action_schedules_list(array $in, array $user): array
             'category' => category_label($r['category_id']), 'color' => category_color($r['category_id']),
             'answers' => (int)$r['answers'], 'assigned' => (int)$r['assigned'], 'closed' => (bool)$r['closed'],
             'cancellations' => (int)$r['cancellations'], 'pending' => (int)$r['pending'],
-            'deadline' => $r['deadline'], 'assign_date' => $r['assign_date'],
+            'deadline' => $r['deadline'], 'assign_date' => $r['assign_date'], 'published' => $r['published_at'] !== null,
         ];
     }
     $y = (int)date('Y');
@@ -754,6 +768,7 @@ function action_schedules_list(array $in, array $user): array
             'id' => (int)$s['id'], 'name' => $s['name'], 'period_type' => $s['period_type'],
             'start' => $s['start_date'], 'end' => $s['end_date'], 'created_by' => $s['created_by_name'],
             'past' => $s['end_date'] < date('Y-m-d'), 'courses' => $courses[(int)$s['id']] ?? [],
+            'published_at' => $s['published_at'], 'published_by' => user_name_by_id($s['published_by'] !== null ? (int)$s['published_by'] : null),
         ], $schedules),
         'years' => range($y - 1, $y + 3),
     ];
@@ -778,6 +793,35 @@ function action_schedule_create(array $in, array $user): array
     db()->prepare('INSERT INTO schedules (name, period_type, year, period, start_date, end_date, created_by, created_at)
                    VALUES (?,?,?,?,?,?,?,?)')->execute([$name, $type, $year, $period, $start, $end, $user['id'], now()]);
     return ['id' => (int)db()->lastInsertId(), 'name' => $name];
+}
+
+/** Meld én afstemning færdig: den bliver synlig, og brugere med de krævede niveauer får mail */
+function action_poll_publish(array $in, array $user): array
+{
+    $poll = load_poll_for($in, $user);
+    if ($poll['published_at'] !== null) {
+        throw new ApiError('Afstemningen er allerede meldt færdig.', 409);
+    }
+    [$n, $mailed] = publish_polls([$poll['id']], $user);
+    return ['published' => $n, 'mailed' => $mailed];
+}
+
+/** Meld en vagtplan færdig: alle dens kladder bliver synlige, og hver bruger får én samlet mail */
+function action_schedule_publish(array $in, array $user): array
+{
+    $s = find_schedule((int)($in['schedule_id'] ?? 0));
+    $st = db()->prepare('SELECT id, published_at FROM polls WHERE schedule_id = ?');
+    $st->execute([$s['id']]);
+    $rows = $st->fetchAll();
+    if (!$rows) {
+        throw new ApiError('Vagtplanen har ingen kurser endnu.', 422);
+    }
+    $drafts = array_column(array_filter($rows, fn($r) => $r['published_at'] === null), 'id');
+    if (!$drafts) {
+        throw new ApiError('Alle kurser i vagtplanen er allerede meldt færdige.', 409);
+    }
+    [$n, $mailed] = publish_polls($drafts, $user, $s);
+    return ['published' => $n, 'mailed' => $mailed];
 }
 
 function action_schedule_delete(array $in, array $user): array

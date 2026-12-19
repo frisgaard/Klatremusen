@@ -339,3 +339,5 @@ fieldset.field legend { font-weight: 600; font-size: .92rem; margin-bottom: 4px;
 .solo-ok { margin-top: .3rem; font-size: .78rem; color: #067647; font-weight: 600; }
 .solo-warn { margin-top: .3rem; font-size: .78rem; color: #b54708; font-weight: 600; }
 .event-staff { margin-left: .25rem; }
+.badge-draft { background: #f2f4f7; color: #344054; border: 1px dashed #98a2b3; }
+.schedule-head .published { color: #067647; }

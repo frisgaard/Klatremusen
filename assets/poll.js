@@ -42,8 +42,13 @@ $(function () {
         var p = data.poll;
         var h = '';
         if (data.can_manage) h += renderAdminBar();
-        else if (data.can_delete) h += '<section class="card admin-bar"><div class="admin-actions"><span class="muted small">Ingen har svaret endnu.</span>' +
-            '<button type="button" class="btn btn-small btn-danger" data-act="delete">🗑 Slet afstemningen</button></div></section>';
+        else if (data.can_delete || data.can_publish) h += '<section class="card admin-bar"><div class="admin-actions">' +
+            (data.can_publish ? '<button type="button" class="btn btn-small btn-primary" data-act="publish">📣 Meld færdig</button>' : '') +
+            (data.can_delete ? '<span class="muted small">Ingen har svaret endnu.</span><button type="button" class="btn btn-small btn-danger" data-act="delete">🗑 Slet afstemningen</button>' : '') +
+            '</div></section>';
+        if (!p.published_at) h += '<section class="banner banner-warn draft-banner"><div>📝 <strong>Kladde</strong> – kun administratorer og koordinatorer kan se afstemningen. ' +
+            'Når den er klar, trykker du <strong>Meld færdig</strong>' + (p.schedule ? ' (eller melder hele vagtplanen ' + esc(p.schedule.name) + ' færdig)' : '') +
+            '. Så bliver den synlig, og alle med de krævede instruktørniveauer får en mail.</div></section>';
         h += '<section class="card poll-head">' +
             '<div class="poll-meta">' + (p.author_name ? esc(p.author_name) + ' inviterer' : 'Afstemning') +
             ' · ' + esc(p.kind_label || (p.type === 'date' ? 'Tidspunkt' : 'Valg')) + '</div>' +
@@ -54,6 +59,7 @@ $(function () {
             (p.schedule ? '<span>🗂 Vagtplan ' + esc(p.schedule.name) + '</span>' : '') +
             (p.deadline ? '<span class="' + (p.deadline_passed ? 'warn' : '') + '">⏰ Svarfrist ' + A.fmtDateTime(p.deadline) + (p.deadline_passed ? ' (overskredet)' : '') + '</span>' : '') +
             (p.assign_date ? '<span>📋 Vagter tildeles ' + esc(A.fmtDate(p.assign_date, true)) + '</span>' : '') +
+            (p.published_at && (data.can_manage || data.can_approve) ? '<span class="muted">📣 Meldt færdig ' + esc(A.fmtDateTime(p.published_at)) + (p.published_by ? ' af ' + esc(p.published_by) : '') + '</span>' : '') +
             (p.limit_per_option ? '<span>👥 Maks. ' + p.limit_per_option + ' pr. mulighed</span>' : '') +
             '</div></section>';
 
@@ -69,9 +75,10 @@ $(function () {
     function renderAdminBar() {
         var p = data.poll;
         return '<section class="card admin-bar' + (isNew ? ' highlight' : '') + '">' +
-            (isNew ? '<h2>🎉 Afstemningen er oprettet!</h2><p>Del linket herunder med deltagerne. De skal være logget ind for at stemme. Du finder altid afstemningen under "Afstemninger".</p>' : '<h2>Arrangørpanel</h2>') +
+            (isNew ? '<h2>🎉 Afstemningen er oprettet som kladde</h2><p>Tjek den, og tryk <strong>Meld færdig</strong>, når den er klar. Så får alle med de krævede instruktørniveauer en mail med linket. Du finder altid afstemningen under "Afstemninger".</p>' : '<h2>Arrangørpanel</h2>') +
             '<div class="link-row"><label>Link til deltagere</label><div class="copy-field"><input type="text" readonly value="' + esc(shareUrl()) + '"><button type="button" class="btn btn-primary copy">Kopiér</button></div></div>' +
             '<div class="admin-actions">' +
+            (data.can_publish ? '<button type="button" class="btn btn-small btn-primary" data-act="publish">📣 Meld færdig</button>' : '') +
             '<button type="button" class="btn btn-small" data-act="edit">✏️ Rediger</button>' +
             (p.kind !== 'fixed' ? '<button type="button" class="btn btn-small" data-act="options">🗓 Muligheder</button>' : '') +
             '<a class="btn btn-small" href="' + esc(exportUrl('&format=csv')) + '">⬇️ Eksportér CSV</a>' +
@@ -513,6 +520,13 @@ $(function () {
             A.api('close_poll', base({})).done(function () { editing = null; load(); });
         } else if (act === 'reopen') {
             A.api('reopen_poll', base({})).done(function () { editing = null; load(); });
+        } else if (act === 'publish') {
+            if (confirm('Meld afstemningen færdig? Den bliver synlig, og alle med de krævede instruktørniveauer får en mail.')) {
+                A.api('poll_publish', base({})).done(function (r) {
+                    A.toast('Afstemningen er meldt færdig – ' + r.mailed + (r.mailed === 1 ? ' bruger har' : ' brugere har') + ' fået mail', 'success');
+                    isNew = false; editing = null; load();
+                });
+            }
         } else if (act === 'delete') {
             if (confirm('Slet afstemningen permanent? Det kan ikke fortrydes.')) {
                 A.api('delete_poll', base({})).done(function () { location.href = 'index.php'; });

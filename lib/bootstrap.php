@@ -214,6 +214,27 @@ function migrate(PDO $pdo): void
     if ($version < 11) {
         migrate_v11($pdo);
     }
+    if ($version < 12) {
+        migrate_v12($pdo);
+    }
+}
+
+/**
+ * v12: afstemninger og vagtplaner meldes færdige. Nye afstemninger er kladder, som almindelige
+ * brugere ikke kan se; eksisterende regnes som færdigmeldte.
+ */
+function migrate_v12(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec(<<<SQL
+        ALTER TABLE polls ADD COLUMN published_at TEXT;
+        ALTER TABLE polls ADD COLUMN published_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        ALTER TABLE schedules ADD COLUMN published_at TEXT;
+        ALTER TABLE schedules ADD COLUMN published_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+        UPDATE polls SET published_at = created_at;
+        PRAGMA user_version = 12;
+    SQL);
+    $pdo->commit();
 }
 
 /**
@@ -546,6 +567,7 @@ function migrate_v2(PDO $pdo): void
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/shifts.php';
+require_once __DIR__ . '/publish.php';
 
 function now(): string
 {
