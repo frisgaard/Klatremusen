@@ -2,13 +2,14 @@
 declare(strict_types=1);
 
 /*
- * Nødværktøj til kommandolinjen (kan ikke køres via webserveren).
+ * Nødværktøj til kommandolinjen for én klub (kan ikke køres via webserveren).
+ * Klubben vælges med --club=<subdomæne>.
  *
- *   php bin/admin.php list
- *   php bin/admin.php create-admin <email> "<navn>"     – spørger efter adgangskode
- *   php bin/admin.php reset-2fa <email>                 – fjerner nøgler og backup-koder
- *   php bin/admin.php reset-link <email>                – laver et link til ny adgangskode
- *   php bin/admin.php make-admin <email>                – gør en bruger til administrator
+ *   php bin/admin.php --club=<subdomæne> list
+ *   php bin/admin.php --club=… create-admin <email> "<navn>"     – spørger efter adgangskode
+ *   php bin/admin.php --club=… reset-2fa <email>                 – fjerner nøgler og backup-koder
+ *   php bin/admin.php --club=… reset-link <email>                – laver et link til ny adgangskode
+ *   php bin/admin.php --club=… make-admin <email>                – gør en bruger til administrator
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -16,8 +17,6 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-$_SERVER['HTTP_HOST'] = $_SERVER['HTTP_HOST'] ?? 'localhost';
-$_SERVER['SCRIPT_NAME'] = '/index.php';
 require __DIR__ . '/../lib/bootstrap.php';
 
 function out(string $s): void { fwrite(STDOUT, $s . PHP_EOL); }
@@ -47,7 +46,23 @@ function ask_password(): string
     return $pw;
 }
 
-[$cmd, $a1, $a2] = array_pad(array_slice($argv, 1), 3, null);
+$club = null;
+$args = [];
+foreach (array_slice($argv, 1) as $a) {
+    if (str_starts_with($a, '--club=')) {
+        $club = substr($a, 7);
+    } else {
+        $args[] = $a;
+    }
+}
+[$cmd, $a1, $a2] = array_pad($args, 3, null);
+if ($cmd && $club === null) {
+    fail('vælg klub med --club=<subdomæne> (se php bin/control.php list)');
+}
+if ($club !== null) {
+    $inst = find_installation_by_slug($club) ?: fail("ingen klub med subdomænet $club");
+    tenant_select($inst);
+}
 
 switch ($cmd) {
     case 'list':
@@ -87,7 +102,7 @@ switch ($cmd) {
     case 'reset-link':
         $u = user_by_email((string)$a1);
         $raw = create_user_token('reset', $u['email'], $u['name'], null, (int)$u['id'], null);
-        out('Link (virker i 24 timer): ' . (APP_URL !== '' ? rtrim(APP_URL, '/') : 'https://DIN-ADRESSE') . '/accept.php?token=' . $raw);
+        out('Link (virker i 24 timer): ' . app_url() . '/accept.php?token=' . $raw);
         break;
 
     default:

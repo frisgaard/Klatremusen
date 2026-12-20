@@ -356,3 +356,21 @@ input.num-from-1 { max-width: 8rem; }
 .fs-allday-wrap { margin-bottom: 10px; white-space: nowrap; }
 .session-badge { font-size: .75rem; color: var(--muted); font-weight: 600; }
 .time-range-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Support-session og kontrolpanel */
+.support-banner { background: #fef3c7; border-bottom: 1px solid #fcd34d; color: #78350f; font-size: .9rem; padding: 6px 0; }
+.support-banner.is-write { background: #fee2e2; border-color: #fca5a5; color: #7f1d1d; }
+.support-banner a { color: inherit; font-weight: 600; }
+.status-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; background: var(--no-bg); color: var(--muted); }
+.status-pill.ok { background: var(--yes-bg); color: #166534; }
+.status-pill.warn { background: var(--maybe-bg); color: #92400e; }
+.status-pill.bad { background: #fee2e2; color: #991b1b; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; word-break: break-all; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.card-head h2 { margin: 0; }
+table.list .actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+textarea.htaccess { width: 100%; white-space: pre; word-break: normal; }
+.stack > * + * { margin-top: 10px; }

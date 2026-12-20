@@ -1,0 +1,40 @@
+# ============================================================================
+#  klatremusen – proxy fra klubbens eget domæne til klubbens installation
+#
+#  Klub:       #klubbens-navn#
+#  Domæne:     #eget-domæne#
+#
+#  Læg filen som ".htaccess" i webroden for klubbens eget domæne. Alle besøg
+#  sendes videre til #klubbens-siteID#.klatremusen.frisgard.dk, men adressen i
+#  browseren forbliver klubbens eget domæne.
+#
+#  Krav til webserveren på klubbens domæne (Apache 2.4):
+#   - mod_rewrite, mod_proxy og mod_proxy_http skal være slået til
+#   - "SSLProxyEngine On" i virtual host-konfigurationen (kan IKKE stå i
+#     .htaccess) – ellers kan Apache ikke proxy'e til en https-adresse
+#   - et gyldigt TLS-certifikat til klubbens domæne (fx Let's Encrypt)
+#  Mange webhoteller tillader ikke proxy ([P]) i .htaccess. Spørg udbyderen.
+#
+#  Domænet skal også være registreret som "Eget domæne" på installationen i
+#  klatremusens kontrolpanel – ellers virker login med passkey ikke, og links
+#  i mails peger på den interne adresse.
+# ============================================================================
+
+Options -Indexes
+RewriteEngine On
+
+# Let's Encrypt m.fl. skal kunne nå klubbens egen server
+RewriteRule ^\.well-known/ - [L]
+
+# Altid HTTPS (sessions-cookies og passkeys kræver det)
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# Alt andet hentes fra klubbens installation. Forespørgselsstrengen (?…)
+# sendes med automatisk. mod_proxy sætter X-Forwarded-Host, så klatremusen
+# ved, at brugeren står på klubbens eget domæne.
+RewriteRule ^(.*)$ https://#klubbens-siteID#.klatremusen.frisgard.dk/$1 [P,L]
+
+# Klatremusen sender kun relative omdirigeringer, så den interne adresse
+# ikke dukker op i browseren. Cookies sættes uden domæne og gælder derfor
+# kun klubbens eget domæne.

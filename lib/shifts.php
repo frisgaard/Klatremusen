@@ -135,7 +135,7 @@ function takeover_block_one(array $c, array $poll, array $user): ?string
 function takeover_candidates(array $c, array $poll): array
 {
     $out = [];
-    foreach (db()->query('SELECT * FROM users ORDER BY name COLLATE NOCASE') as $u) {
+    foreach (db()->query('SELECT * FROM users ORDER BY name') as $u) {
         if (takeover_block_reason($c, $poll, $u) === null) {
             $out[] = $u;
         }
@@ -270,14 +270,16 @@ function event_info(array $o): array
 /** Opslag på klubbens Facebook-side. Returnerer [ok, detalje]. */
 function facebook_post(string $message): array
 {
-    if (FACEBOOK_PAGE_ID === '' || FACEBOOK_PAGE_TOKEN === '') {
-        return [false, 'Facebook er ikke sat op (FACEBOOK_PAGE_ID og FACEBOOK_PAGE_TOKEN i config.local.php).'];
+    $pageId = setting('facebook_page_id', FACEBOOK_PAGE_ID);
+    $token = setting('facebook_page_token', FACEBOOK_PAGE_TOKEN);
+    if ($pageId === '' || $token === '') {
+        return [false, 'Facebook er ikke sat op (side-id og adgangstoken under Indstillinger).'];
     }
-    $url = rtrim(FACEBOOK_GRAPH_URL, '/') . '/' . rawurlencode(FACEBOOK_PAGE_ID) . '/feed';
+    $url = rtrim(FACEBOOK_GRAPH_URL, '/') . '/' . rawurlencode($pageId) . '/feed';
     $ctx = stream_context_create(['http' => [
         'method' => 'POST', 'timeout' => 20, 'ignore_errors' => true,
         'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
-        'content' => http_build_query(['message' => $message, 'access_token' => FACEBOOK_PAGE_TOKEN]),
+        'content' => http_build_query(['message' => $message, 'access_token' => $token]),
     ]]);
     $res = @file_get_contents($url, false, $ctx);
     $json = is_string($res) ? json_decode($res, true) : null;
@@ -354,7 +356,7 @@ function check_staffing(): array
             }
             $detail = $ok ? 'Advarsel sendt pr. mail' : 'Mail kunne ikke sendes (MAIL_FROM er ikke sat)';
         }
-        db()->prepare('INSERT OR REPLACE INTO staffing_alerts (option_id, channel, ok, missing, detail, sent_at) VALUES (?,?,?,?,?,?)')
+        db()->prepare('REPLACE INTO staffing_alerts (option_id, channel, ok, missing, detail, sent_at) VALUES (?,?,?,?,?,?)')
             ->execute([$oid, $channel, $ok ? 1 : 0, $s['missing'], $detail, now()]);
         $log[] = ($channel === 'facebook' ? 'Facebook' : 'Mail') . ($ok ? '' : ' (fejl)') . ": {$o['title']} $when – mangler {$s['missing']} – $detail";
     }

@@ -11,22 +11,26 @@ require_once __DIR__ . '/vendor/webauthn/webauthn.php';
 use lbuchs\WebAuthn\Binary\ByteBuffer;
 use lbuchs\WebAuthn\WebAuthn;
 
+/** Den origin browseren bruger (klubbens eget domæne bag en proxy, ellers værtsnavnet) */
 function wa_origin(): string
 {
-    $p = parse_url(app_url());
-    return $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    return request_origin();
 }
 
 function wa_rp_id(): string
 {
-    return (string)parse_url(app_url(), PHP_URL_HOST);
+    return (string)parse_url(request_origin(), PHP_URL_HOST);
 }
 
-function wa(): WebAuthn
+/**
+ * Klubbens brugere bruger klubbens eget værtsnavn som relying party, så deres nøgler kun virker
+ * i deres egen klub. Globale administratorer bruger hoveddomænet (se lib/control_auth.php).
+ */
+function wa(?string $rpId = null): WebAuthn
 {
     // Alle attesteringsformater accepteres; vi beder dog om 'none' (ingen attestering),
     // så brugeren ikke får en ekstra privatlivs-advarsel.
-    return new WebAuthn(APP_NAME, wa_rp_id(), null, true);
+    return new WebAuthn(APP_NAME, $rpId ?? wa_rp_id(), null, true);
 }
 
 function b64url_encode(string $bin): string

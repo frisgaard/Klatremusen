@@ -90,7 +90,7 @@ function can_view_poll(array $poll, ?array $u): bool
 function user_level_names(int $userId): array
 {
     $st = db()->prepare('SELECT l.name FROM user_levels ul JOIN instructor_levels l ON l.id = ul.level_id
-                         WHERE ul.user_id = ? ORDER BY l.name COLLATE NOCASE');
+                         WHERE ul.user_id = ? ORDER BY l.name');
     $st->execute([$userId]);
     return $st->fetchAll(PDO::FETCH_COLUMN);
 }
@@ -99,7 +99,7 @@ function user_level_names(int $userId): array
 function user_inherited_level_names(int $userId): array
 {
     $st = db()->prepare('SELECT name FROM instructor_levels WHERE id IN (' . USER_EFFECTIVE_LEVELS_SQL . ')
-                         AND id NOT IN (SELECT level_id FROM user_levels WHERE user_id = ?) ORDER BY name COLLATE NOCASE');
+                         AND id NOT IN (SELECT level_id FROM user_levels WHERE user_id = ?) ORDER BY name');
     $st->execute([$userId, $userId]);
     return $st->fetchAll(PDO::FETCH_COLUMN);
 }
@@ -118,11 +118,11 @@ const TRAINEE_MODES = [
  */
 function expire_trainees(): void
 {
-    static $done = false;
-    if ($done) {
+    static $gen = -1;
+    if ($gen === cache_gen()) {
         return;
     }
-    $done = true;
+    $gen = cache_gen();
     db()->prepare("UPDATE users SET trainee_mode = NULL, trainee_courses = NULL, trainee_until = NULL, trainee_since = NULL
         WHERE (trainee_mode = 'date' AND trainee_until <= ?)
            OR (trainee_mode = 'courses' AND trainee_courses <= (
@@ -160,8 +160,9 @@ function trainee_info(array $row): ?array
 /** id'erne på alle brugere, der lige nu er føl */
 function trainee_user_ids(): array
 {
-    static $ids = null;
-    if ($ids === null) {
+    static $ids = null, $gen = -1;
+    if ($ids === null || $gen !== cache_gen()) {
+        $gen = cache_gen();
         expire_trainees();
         $ids = array_flip(array_map('intval',
             db()->query('SELECT id FROM users WHERE trainee_mode IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN)));
@@ -193,6 +194,10 @@ function session_user(): ?array
         return $cache;
     }
     $cache = null;
+    // Global administrator i en support-session (se lib/support.php)
+    if (!empty($_SESSION['support']) && ($s = support_session())) {
+        return $cache = support_user($s);
+    }
     $uid = (int)($_SESSION['uid'] ?? 0);
     if ($uid <= 0) {
         return null;
@@ -227,7 +232,7 @@ function auth_state(?array $u = null): string
     if (!$u) {
         return 'none';
     }
-    if (!role_requires_mfa($u['role']) || !empty($_SESSION['mfa'])) {
+    if (!empty($u['support']) || !role_requires_mfa($u['role']) || !empty($_SESSION['mfa'])) {
         return 'ok';
     }
     return user_key_count((int)$u['id']) > 0 ? 'verify' : 'enroll';
@@ -258,7 +263,7 @@ function mark_mfa_done(): void
 
 function logout_user(): void
 {
-    $_SESSION = [];
+    $_SESSION = ['ctx' => $_SESSION['ctx'] ?? null];
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_regenerate_id(true);
     }
@@ -404,7 +409,7 @@ function create_user_token(string $type, string $email, string $name, ?string $r
     $raw = bin2hex(random_bytes(24));
     $ttl = $type === 'invite' ? '+7 days' : '+24 hours';
     // Gamle, ubrugte links af samme type til samme e-mail gøres ugyldige
-    db()->prepare('DELETE FROM user_tokens WHERE type = ? AND email = ? COLLATE NOCASE AND used_at IS NULL')->execute([$type, $email]);
+    db()->prepare('DELETE FROM user_tokens WHERE type = ? AND email = ? AND used_at IS NULL')->execute([$type, $email]);
     db()->prepare('INSERT INTO user_tokens (type, token_hash, email, name, role, user_id, created_by, created_at, expires_at)
                    VALUES (?,?,?,?,?,?,?,?,?)')
         ->execute([$type, hash('sha256', $raw), $email, $name, $role, $userId, $createdBy, now(),
@@ -470,14 +475,20 @@ function backup_codes_left(int $userId): int
 
 /* ---------------------------------------------------------------- URL og mail */
 
+/**
+ * Adressen der bruges i links (mails, kalendere). For en klub er det altid klubbens offentlige
+ * adresse – det egne domæne, hvis klubben har et – så den interne adresse ikke ses.
+ */
 function app_url(): string
 {
-    if (APP_URL !== '') {
-        return rtrim(APP_URL, '/');
+    $i = current_installation();
+    if ($i) {
+        return tenant_public_url($i);
     }
     if (PHP_SAPI === 'cli') {
-        return 'http://localhost'; // Fra cron kendes adressen ikke: sæt APP_URL
+        return control_url();
     }
+    // Værtsnavnet er allerede tjekket mod installationerne i bootstrap
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');

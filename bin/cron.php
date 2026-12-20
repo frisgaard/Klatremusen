@@ -3,8 +3,9 @@
  * Køres fast, fx hver time:
  *   17 * * * *  php /sti/til/klatremusen/bin/cron.php
  *
- * Tjekker bemandingen STAFFING_ALERT_DAYS dage før hvert event og efterlyser hjælpere på
- * Facebook eller advarer administratorer og koordinatorer pr. mail.
+ * Tjekker for hver aktiv klub bemandingen STAFFING_ALERT_DAYS dage før hvert event og efterlyser
+ * hjælpere på Facebook eller advarer administratorer og koordinatorer pr. mail.
+ * Med --club=<subdomæne> køres kun for én klub.
  */
 declare(strict_types=1);
 
@@ -14,10 +15,17 @@ if (PHP_SAPI !== 'cli') {
 }
 require __DIR__ . '/../lib/bootstrap.php';
 
-if (APP_URL === '') {
-    fwrite(STDERR, "Advarsel: APP_URL er ikke sat i config.local.php, så links i mails peger på http://localhost\n");
+$only = null;
+foreach (array_slice($argv, 1) as $a) {
+    if (str_starts_with($a, '--club=')) {
+        $only = substr($a, 7);
+    }
 }
-$log = check_staffing();
-foreach ($log as $line) {
-    echo date('Y-m-d H:i') . ' ' . $line . PHP_EOL;
-}
+each_installation(function (array $inst) use ($only) {
+    if ($only !== null && $inst['slug'] !== $only) {
+        return;
+    }
+    foreach (check_staffing() as $line) {
+        echo date('Y-m-d H:i') . ' [' . $inst['slug'] . '] ' . $line . PHP_EOL;
+    }
+});

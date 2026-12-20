@@ -39,7 +39,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
     if (!$error) {
         $db = db();
-        $db->exec('BEGIN IMMEDIATE');
+        $db->beginTransaction();
         try {
             $upd = $db->prepare('UPDATE user_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL');
             $upd->execute([now(), $token['id']]);
@@ -55,9 +55,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?')
                    ->execute([hash_password($password), $uid]);
             }
-            $db->exec('COMMIT');
+            $db->commit();
         } catch (Throwable $e) {
-            $db->exec('ROLLBACK');
+            $db->rollBack();
             error_log('[klatremusen] accept: ' . $e->getMessage());
             redirect('accept.php?token=' . rawurlencode($raw));
         }

@@ -3,6 +3,7 @@ window.klatremusen = (function ($) {
     'use strict';
 
     var csrf = $('meta[name="csrf-token"]').attr('content');
+    var API = $('meta[name="api-url"]').attr('content') || 'api.php';   // fx support.php?api=1
     var DAYS = ['søn.', 'man.', 'tirs.', 'ons.', 'tors.', 'fre.', 'lør.'];
     var DAYS_LONG = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
     var MONTHS = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
@@ -56,9 +57,9 @@ window.klatremusen = (function ($) {
 
     function api(action, payload, method) {
         var req = method === 'GET'
-            ? { url: 'api.php', method: 'GET', data: $.extend({ action: action }, payload), cache: false, dataType: 'json' }
+            ? { url: API, method: 'GET', data: $.extend({ action: action }, payload), cache: false, dataType: 'json' }
             : {
-                url: 'api.php?action=' + encodeURIComponent(action), method: 'POST', dataType: 'json',
+                url: API + (API.indexOf('?') < 0 ? '?' : '&') + 'action=' + encodeURIComponent(action), method: 'POST', dataType: 'json',
                 contentType: 'application/json; charset=utf-8', data: JSON.stringify(payload || {}),
                 headers: { 'X-CSRF-Token': csrf }
             };

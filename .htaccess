@@ -17,7 +17,7 @@ Options -Indexes
 RewriteEngine On
 
 # 1. Interne mapper: database, PHP-biblioteker og kommandolinjeværktøjer
-RewriteRule ^(data|lib|bin)(/|$) - [F,L]
+RewriteRule ^(data|lib|bin|proxy)(/|$) - [F,L]
 
 # 2. Skjulte filer og mapper (.git, .gitignore, .htaccess, .env …)
 #    – undtagen .well-known, som bruges til fx Let's Encrypt-certifikater

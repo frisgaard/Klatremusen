@@ -98,6 +98,11 @@ try {
         throw new ApiError('Du har ikke adgang til denne handling.', 403);
     }
 
+    // Global administrator i support-session: læseadgang, og skriveadgang kun når klubben har godkendt det
+    if (is_support($user)) {
+        support_check_action($user, $action);
+    }
+
     $result = ('action_' . $action)($in, $user);
     api_respond(['ok' => true] + $result);
 } catch (ApiError $e) {
@@ -409,7 +414,7 @@ function action_get_poll(array $in, array $user): array
     $assigned = [];
     $st = $db->prepare('SELECT a.option_id, a.user_id, u.name FROM assignments a
                         JOIN options o ON o.id = a.option_id JOIN users u ON u.id = a.user_id
-                        WHERE o.poll_id = ? ORDER BY u.name COLLATE NOCASE');
+                        WHERE o.poll_id = ? ORDER BY u.name');
     $st->execute([$poll['id']]);
     foreach ($st->fetchAll() as $a) {
         if ($hidden && (int)$a['user_id'] !== (int)$user['id']) {
@@ -1322,7 +1327,8 @@ function action_cancel_takeover(array $in, array $user): array
     $db = db();
     $db->beginTransaction();
     try {
-        // Læs igen i transaktionen, så kun den første kan tage vagten
+        // Lås afbuddet og læs det igen i transaktionen, så kun den første kan tage vagten
+        $db->prepare('SELECT id FROM assignment_cancellations WHERE id = ? FOR UPDATE')->execute([(int)$c['id']]);
         $c = cancellation_row((int)$c['id']);
         if ($why = takeover_block_reason($c, $poll, $user)) {
             throw new ApiError($why, 409);
@@ -1347,7 +1353,7 @@ function action_cancel_takeover(array $in, array $user): array
             $db->prepare('INSERT INTO assignments (option_id, user_id, as_trainee, assigned_by, created_at) VALUES (?,?,?,?,?)')
                ->execute([$oid, $user['id'], is_trainee((int)$user['id']) ? 1 : 0, $user['id'], now()]);
             // Overtageren står som "ja" på datoen
-            $db->prepare('INSERT OR REPLACE INTO votes (participant_id, option_id, value) VALUES (?,?,2)')->execute([$own['id'], $oid]);
+            $db->prepare('INSERT INTO votes (participant_id, option_id, value) VALUES (?,?,2) ON DUPLICATE KEY UPDATE value = 2')->execute([$own['id'], $oid]);
             $db->prepare("UPDATE assignment_cancellations SET status = 'approved', replaced_by = ?, decided_by = ?, decided_at = ? WHERE id = ?")
                ->execute([$user['id'], $user['id'], now(), $g['id']]);
         }
@@ -1654,9 +1660,9 @@ function action_users_list(array $in, array $user): array
     expire_trainees();
     $users = db()->query('SELECT u.id, u.email, u.name, u.role, u.created_at, u.last_login_at,
             u.trainee_mode, u.trainee_courses, u.trainee_until, u.trainee_since,
-            (SELECT COUNT(*) FROM webauthn_credentials w WHERE w.user_id = u.id) AS keys,
+            (SELECT COUNT(*) FROM webauthn_credentials w WHERE w.user_id = u.id) AS `keys`,
             (SELECT COUNT(*) FROM backup_codes b WHERE b.user_id = u.id AND b.used_at IS NULL) AS codes_left
-            FROM users u ORDER BY u.name COLLATE NOCASE')->fetchAll();
+            FROM users u ORDER BY u.name')->fetchAll();
     foreach ($users as &$u) {
         $u['id'] = (int)$u['id'];
         $u['keys'] = (int)$u['keys'];
@@ -1791,7 +1797,7 @@ function action_user_reset_mfa(array $in, array $user): array
  */
 function all_levels(): array
 {
-    $rows = db()->query('SELECT id, name, parent_id FROM instructor_levels ORDER BY name COLLATE NOCASE')->fetchAll();
+    $rows = db()->query('SELECT id, name, parent_id FROM instructor_levels ORDER BY name')->fetchAll();
     $byId = [];
     $children = [];
     foreach ($rows as $r) {

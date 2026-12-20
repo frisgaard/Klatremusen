@@ -628,7 +628,8 @@ class WebAuthn {
         // https://www.w3.org/TR/webauthn/#rp-id
 
         // The origin's scheme must be https
-        if ($this->_rpId !== 'localhost' && \parse_url($origin, PHP_URL_SCHEME) !== 'https') {
+        // (klatremusen: også *.localhost, som browsere regner for en sikker kontekst)
+        if ($this->_rpId !== 'localhost' && !\str_ends_with($this->_rpId, '.localhost') && \parse_url($origin, PHP_URL_SCHEME) !== 'https') {
             return false;
         }
 

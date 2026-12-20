@@ -43,7 +43,7 @@ function publish_polls(array $pollIds, array $by, ?array $schedule = null): arra
     usort($open, fn($a, $b) => strcmp((string)(fetch_options($a)[0]['date'] ?? ''), (string)(fetch_options($b)[0]['date'] ?? '')));
     $mailed = 0;
     if ($open) {
-        foreach ($db->query('SELECT * FROM users ORDER BY name COLLATE NOCASE')->fetchAll() as $u) {
+        foreach ($db->query('SELECT * FROM users ORDER BY name')->fetchAll() as $u) {
             if ((int)$u['id'] === (int)$by['id']) {
                 continue;
             }

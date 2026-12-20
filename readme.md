@@ -1,6 +1,10 @@
 # klatremusen – en simpel, selvhostet Doodle-erstatning
 
-Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
+Skrevet i PHP (8.1+) med MySQL/MariaDB og jQuery. Ingen build-step og ingen Composer.
+
+Én installation kan køre mange klubber: et **globalt kontrolpanel** på hoveddomænet opretter
+klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatremusen.frisgard.dk`), sin egen
+database og sin egen databasebruger. En klub kan aldrig se en anden klubs data.
 
 ## Brugere og roller
 | Rolle | Kan |
@@ -17,21 +21,61 @@ Skrevet i PHP (8.1+) med SQLite og jQuery. Ingen build-step og ingen Composer.
 - Login er beskyttet mod gætteforsøg (8 forkerte forsøg pr. konto pr. 15 minutter).
 - Afstemninger deles stadig via link, men man skal være logget ind for at se dem og stemme.
 
-### Første opstart
-Åbn siden. Når der ikke findes nogen brugere, vises en side, hvor du opretter den første administrator. Gør det med det samme efter installationen.
+### Første opstart af en klub
+Klubbens første administrator oprettes ikke på klubbens side, men inviteres fra kontrolpanelet, når klubben oprettes (se nedenfor). Invitationen gælder i 7 dage.
 
 ### FIDO2 kræver HTTPS
-Sikkerhedsnøgler virker kun over **HTTPS** (eller på `http://localhost` under udvikling). Sæt `APP_URL` i `config.local.php` til den præcise offentlige adresse, fx `https://klatremusen.firma.dk`. Nøgler er bundet til domænet, så skifter du domæne, skal nøglerne registreres igen.
+Sikkerhedsnøgler virker kun over **HTTPS** (eller på `localhost` under udvikling). Nøgler er bundet til det domæne, brugeren står på – klubbens subdomæne eller dens eget domæne. Skifter en klub domæne, skal nøglerne registreres igen.
 
 ### Nødadgang (kommandolinje)
-Hvis den eneste administrator har mistet både nøgle og backup-koder:
+Hvis klubbens eneste administrator har mistet både nøgle og backup-koder (vælg klubben med `--club=`):
 ```
-php bin/admin.php list
-php bin/admin.php reset-2fa anne@firma.dk     # fjerner nøgler, så en ny kan registreres
-php bin/admin.php reset-link anne@firma.dk    # link til ny adgangskode
-php bin/admin.php make-admin kim@firma.dk
-php bin/admin.php create-admin ny@firma.dk "Navn"
+php bin/admin.php --club=klatreklubben list
+php bin/admin.php --club=klatreklubben reset-2fa anne@firma.dk     # fjerner nøgler, så en ny kan registreres
+php bin/admin.php --club=klatreklubben reset-link anne@firma.dk    # link til ny adgangskode
+php bin/admin.php --club=klatreklubben make-admin kim@firma.dk
+php bin/admin.php --club=klatreklubben create-admin ny@firma.dk "Navn"
 ```
+
+## Kontrolpanel og klubber
+Kontrolpanelet ligger på `https://<MAIN_DOMAIN>/control/` og bruges kun af **globale administratorer**. De logger ind med adgangskode **og altid passkey**.
+
+Den første globale administrator oprettes på serveren:
+```
+php bin/control.php create-admin dig@example.dk "Dit navn"
+```
+Kommandoen giver et link, hvor du vælger adgangskode og registrerer din passkey. Derefter kan du invitere flere globale administratorer fra kontrolpanelet. Mister du din passkey: `php bin/control.php reset-passkeys dig@example.dk`.
+
+I kontrolpanelet kan du:
+- **oprette en klub:** navn, subdomæne (siteID), evt. eget domæne og administratorens e-mail. Databasen `km_<siteID>` og en databasebruger med adgang til netop den database oprettes automatisk, og administratoren får en invitation på mail. Har du ikke en MySQL-bruger, der må oprette databaser, kan du i stedet angive en database og bruger, som du har oprettet i forvejen
+- lukke og åbne en klub, invitere en ny administrator, sætte eget domæne og hente `.htaccess` til det
+- **slette en klub** (skriv subdomænet for at bekræfte). En database, som kontrolpanelet selv har oprettet, slettes også
+- give **support-adgang** til en klub (se nedenfor)
+
+Fra kommandolinjen: `php bin/control.php list`, `create-installation <siteID> "<navn>" <admin-email> [--domain=…]` og `htaccess <siteID>`.
+
+### Support-adgang
+Globale administratorer har **ingen adgang** til klubbernes data, medmindre klubben godkender det:
+1. I kontrolpanelet laver den globale administrator et **engangslink** til klubben med en begrundelse. Linket virker kun én gang og i 15 minutter (`SUPPORT_LINK_MINUTES`).
+2. Linket åbnes på klubbens subdomæne og skal **bekræftes med den globale administrators passkey**. Det giver **læseadgang** i 2 timer (`SUPPORT_SESSION_MINUTES`). Klubbens administratorer får straks en mail om det.
+3. Skal support **rette** noget, beder support om skriveadgang med en begrundelse. Klubbens administratorer får en **mail med et godkendelseslink**. Først når en af dem er logget ind og har godkendt, kan support skrive.
+4. Support kan aldrig stemme, melde afbud, overtage vagter, kommentere eller ændre egne kontooplysninger på vegne af nogen.
+5. Alt logges. Klubbens administratorer kan under **Support** se, hvem der har haft adgang, hvad der er sket, og afbryde en session med det samme.
+
+### Klubbens eget domæne (proxy)
+En klub kan bruge sit eget domæne, fx `booking.klatreklubben.dk`, så brugerne aldrig ser `<siteID>.klatremusen.frisgard.dk`:
+1. Skriv domænet som **Eget domæne** på klubben i kontrolpanelet. Så peger links i mails på klubbens domæne, og passkeys bindes til det.
+2. Tryk **Eget domæne** på klubben og hent den udfyldte `.htaccess` (eller kør `php bin/control.php htaccess <siteID>`). Skabelonen ligger i `proxy/htaccess.dist`, hvor `#klubbens-siteID#.klatremusen.frisgard.dk` er adressen, der proxy'es til.
+3. Læg filen som `.htaccess` i webroden for klubbens domæne. Webserveren dér skal have `mod_rewrite`, `mod_proxy` og `mod_proxy_http`, **`SSLProxyEngine On`** i virtual host-konfigurationen (det kan ikke stå i `.htaccess`) og et TLS-certifikat til domænet. Mange webhoteller tillader ikke proxy i `.htaccess`, så spørg udbyderen.
+
+klatremusen genkender klubbens domæne både via `X-Forwarded-Host` (som mod_proxy sætter) og via `Host` (hvis proxyen bruger `ProxyPreserveHost On`). Andre værdier i `X-Forwarded-Host` ignoreres.
+
+### Flyt en gammel SQLite-installation
+Den tidligere udgave brugte én SQLite-fil pr. installation. Flyt den over i en ny klub:
+```
+php bin/control.php import-sqlite klatreklubben "Klatreklubben" /sti/til/data/klatremusen.sqlite --domain=gammelt.domæne.dk
+```
+Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer med. Passkeys virker kun, hvis klubben bruger det samme domæne som før – registrér det derfor som eget domæne med `--domain`. Facebook-oplysningerne skal indtastes igen under **Indstillinger**.
 
 ## Funktioner
 - **To typer afstemninger:**
@@ -72,31 +116,61 @@ php bin/admin.php create-admin ny@firma.dk "Navn"
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 
 ## Installation
-1. Kopiér mappen til webserveren (Apache eller nginx med PHP 8.1+ og udvidelserne `pdo_sqlite`, `mbstring` og `openssl`).
-2. Giv webserveren skriveadgang til `data/` (fx `chown www-data data`).
-3. Åbn siden. Databasen oprettes automatisk.
+1. **DNS:** en A-post for hoveddomænet (`klatremusen.frisgard.dk`) og en wildcard-post (`*.klatremusen.frisgard.dk`) til serveren.
+2. **TLS:** et certifikat, der dækker både hoveddomænet og `*.klatremusen.frisgard.dk` (wildcard-certifikater fra Let's Encrypt kræver DNS-validering).
+3. **Webserver:** PHP 8.1+ med `pdo_mysql`, `mbstring`, `openssl` og `sodium`. Hoveddomænet og alle subdomæner skal pege på samme mappe, fx i Apache:
+   ```
+   <VirtualHost *:443>
+       ServerName  klatremusen.frisgard.dk
+       ServerAlias *.klatremusen.frisgard.dk
+       DocumentRoot /var/www/klatremusen
+       <Directory /var/www/klatremusen>
+           AllowOverride All
+       </Directory>
+       # SSLEngine on + certifikat …
+   </VirtualHost>
+   ```
+4. **MySQL/MariaDB:** opret kontrolpanelets database og en bruger, der må oprette klubbernes databaser og brugere:
+   ```sql
+   CREATE DATABASE klatremusen_control CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'klatremusen'@'localhost' IDENTIFIED BY 'lang-tilfældig-kode';
+   GRANT ALL ON klatremusen_control.* TO 'klatremusen'@'localhost';
+   -- kun til at oprette/slette klubber (kan være samme bruger):
+   GRANT ALL ON `km\_%`.* TO 'klatremusen'@'localhost' WITH GRANT OPTION;
+   GRANT CREATE USER ON *.* TO 'klatremusen'@'localhost';
+   ```
+   Hver klub får sin egen database (`km_<siteID>`) og sin egen databasebruger, som kun har adgang til den database. Adgangskoderne gemmes krypteret med `APP_KEY`.
+5. Opret `config.local.php` (se nedenfor), og kør `php bin/control.php create-admin dig@example.dk "Dit navn"`.
+6. Sæt cron op (se nedenfor).
 
-Prøv det lokalt: `php -S localhost:8000` i mappen, og åbn derefter http://localhost:8000
+Tabellerne oprettes og opdateres automatisk. `data/` bruges kun til fx `mail.log` og `cron.log`.
 
 ### Indstillinger: `config.local.php`
 Ret ikke i `config.php`. Opret i stedet `config.local.php` i roden – den er ikke i git (så `git pull` overskriver den ikke) og er spærret for webben. Alt, der ikke står i den, får standardværdien:
 ```php
 <?php
-const APP_URL   = 'https://klatremusen.example.dk';      // påkrævet for links i mails fra cron og for FIDO2
-const MAIL_FROM = 'klatremusen <noreply@example.dk>';    // tom = der sendes ingen mails
+const MAIN_DOMAIN = 'klatremusen.frisgard.dk';           // kontrolpanel her, klubber på *.MAIN_DOMAIN
+const APP_KEY     = '…64 hex-tegn…';                     // php -r "echo bin2hex(random_bytes(32));" – mist den ikke
+const MAIL_FROM   = 'klatremusen <noreply@example.dk>';  // tom = der sendes ingen mails
+
+const CONTROL_DB_HOST = '127.0.0.1';
+const CONTROL_DB_NAME = 'klatremusen_control';
+const CONTROL_DB_USER = 'klatremusen';
+const CONTROL_DB_PASS = '…';
+
+const TENANT_DB_HOST    = '127.0.0.1';                    // hvor klubbernes databaser oprettes
+const TENANT_DB_PREFIX  = 'km_';
+const PROVISION_DB_USER = 'klatremusen';                  // må oprette databaser og brugere (tom = i hånden)
+const PROVISION_DB_PASS = '…';
 
 const CANCEL_NOTICE_DAYS  = 7;   // afbud mindst så mange dage før tilbydes andre
 const STAFFING_ALERT_DAYS = 4;   // bemandingstjek så mange dage før et event
-
-// Klubbens Facebook-side (til efterlysning af hjælpere)
-const FACEBOOK_PAGE_ID    = '123456789012345';
-const FACEBOOK_PAGE_TOKEN = 'EAAG...';                   // sidens adgangstoken, aldrig i git
 
 // const MAIL_LOG_FILE = __DIR__ . '/data/mail.log';     // skriv alle mails i en logfil (fx til test)
 ```
 
 ### Cron (bemandingstjek)
-Bemandingstjekket køres af `bin/cron.php`, som kun kan køres fra kommandolinjen. Læg den i webserverbrugerens crontab, fx én gang i timen:
+Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun én med `--club=<siteID>`). Den kan kun køres fra kommandolinjen. Læg den i webserverbrugerens crontab, fx én gang i timen:
 ```
 17 * * * *  php /sti/til/klatremusen/bin/cron.php >> /sti/til/klatremusen/data/cron.log 2>&1
 ```
@@ -106,13 +180,13 @@ Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én
 Opslag laves via Facebooks Graph API (`POST /{side-id}/feed`). Du skal bruge:
 1. En Facebook-app (developers.facebook.com), hvor en administrator af klubbens side giver tilladelserne `pages_manage_posts` og `pages_read_engagement`.
 2. Sidens **side-id** og et **side-adgangstoken** (Page Access Token). Brug et langtidstoken – et kortvarigt token udløber efter få timer.
-3. Sæt `FACEBOOK_PAGE_ID` og `FACEBOOK_PAGE_TOKEN` i `config.local.php`.
+3. Klubbens administrator skriver side-id og token under **Indstillinger** i klubben. Tokenet gemmes i klubbens egen database og vises aldrig igen.
 
 Er Facebook ikke sat op, eller fejler opslaget, får administratorer og koordinatorer teksten på mail i stedet.
 
 ### Adgangsspærring
 **Apache:** al spærring står i `.htaccess` i roden. Den kræver `mod_rewrite` og `AllowOverride All` for mappen. Den spærrer:
-- mapperne `data/`, `lib/` og `bin/`
+- mapperne `data/`, `lib/`, `bin/` og `proxy/`
 - alle skjulte filer og mapper (`.git`, `.gitignore`, `.htaccess`, `.env` …), undtagen `.well-known` til fx Let's Encrypt
 - `config.php`, `config.local.php`, `readme.md` og filer som `*.sqlite`, `*.bak`, `*.log`, `*.sql`
 - mappeoversigter
@@ -121,12 +195,11 @@ Mangler `mod_rewrite`, giver siden fejl 500 i stedet for at åbne for alt. Er `A
 
 **nginx:** `.htaccess` virker ikke. Tilføj i stedet i `server`-blokken:
 ```
-location ~ ^/(data|lib|bin)(/|$) { deny all; }
+location ~ ^/(data|lib|bin|proxy)(/|$) { deny all; }
 location ~ /\.(?!well-known/) { deny all; }
 location ~ ^/(config(\.local)?\.php|readme\.md)$ { deny all; }
 location ~ \.(sqlite|sqlite-wal|sqlite-shm|db|bundle|log|bak|old|orig|swp|dist|sql|sh|ini|md)$ { deny all; }
 ```
-Det bedste er stadig at flytte `DB_PATH` uden for webroden (sæt den i `config.local.php`).
 
 ## Filer
 | Fil | Indhold |
@@ -136,12 +209,21 @@ Det bedste er stadig at flytte `DB_PATH` uden for webroden (sæt den i `config.l
 | `poll.php` / `assets/poll.js` | Afstemningsside (deltager og arrangør) |
 | `api.php` | JSON-API, som jQuery kalder |
 | `export.php` | CSV- og ICS-eksport |
-| `lib/bootstrap.php` | Database, skema/migreringer og hjælpefunktioner |
+| `lib/bootstrap.php` | Valg af klub ud fra værtsnavnet, sessioner og hjælpefunktioner |
+| `lib/db.php` | MySQL-forbindelse og skemaer for klubberne og kontrolpanelet |
+| `lib/tenant.php` | Klubber: opslag, oprettelse af database og bruger, eget domæne, proxy-`.htaccess` |
+| `lib/support.php` / `support.php` | Support-adgang: engangslink, passkey, skriveadgang og log |
+| `lib/control_auth.php` | Globale administratorer: login, passkeys og invitationer |
+| `control/` / `assets/control.js` | Det globale kontrolpanel |
+| `bin/control.php` | Kontrolpanelet fra kommandolinjen (første admin, klubber, import af SQLite) |
+| `proxy/htaccess.dist` | Skabelon til proxy fra klubbens eget domæne |
+| `settings.php` | Klubbens indstillinger (Facebook-side) |
+| `lib/legacy_sqlite.php` | Den gamle SQLite-udgaves migreringer (kun til import) |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
 | `lib/shifts.php` | Afbud, overtagelse af vagter og bemandingstjek (Facebook/mail) |
 | `bin/cron.php` | Bemandingstjekket, køres af cron |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
-| `login.php`, `accept.php`, `setup.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode, første admin |
+| `login.php`, `accept.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode |
 | `users.php` / `assets/users.js` | Brugeradministration |
 | `account.php` / `assets/account.js` | Min konto: navn, adgangskode, sikkerhedsnøgler, backup-koder |
 | `new.php` | Opret afstemning (koordinatorer og administratorer) |
