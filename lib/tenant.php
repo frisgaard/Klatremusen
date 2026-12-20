@@ -84,7 +84,7 @@ function proxy_htaccess(array $inst): string
         [$target, $inst['name'], $inst['custom_domain'] ?: 'klubbens-domæne.dk'], $tpl);
 }
 
-const MAIN_DOMAIN_TEMPLATE = 'klatremusen.frisgard.dk';
+const MAIN_DOMAIN_TEMPLATE = 'klatretech.dk';
 
 /* ------------------------------------------------------------ kontroldatabasen */
 

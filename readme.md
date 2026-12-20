@@ -3,7 +3,7 @@
 Skrevet i PHP (8.1+) med MySQL/MariaDB og jQuery. Ingen build-step og ingen Composer.
 
 Én installation kan køre mange klubber: et **globalt kontrolpanel** på hoveddomænet opretter
-klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatremusen.frisgard.dk`), sin egen
+klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatretech.dk`), sin egen
 database og sin egen databasebruger. En klub kan aldrig se en anden klubs data.
 
 ## Brugere og roller
@@ -63,9 +63,9 @@ Globale administratorer har **ingen adgang** til klubbernes data, medmindre klub
 5. Alt logges. Klubbens administratorer kan under **Support** se, hvem der har haft adgang, hvad der er sket, og afbryde en session med det samme.
 
 ### Klubbens eget domæne (proxy)
-En klub kan bruge sit eget domæne, fx `booking.klatreklubben.dk`, så brugerne aldrig ser `<siteID>.klatremusen.frisgard.dk`:
+En klub kan bruge sit eget domæne, fx `booking.klatreklubben.dk`, så brugerne aldrig ser `<siteID>.klatretech.dk`:
 1. Skriv domænet som **Eget domæne** på klubben i kontrolpanelet. Så peger links i mails på klubbens domæne, og passkeys bindes til det.
-2. Tryk **Eget domæne** på klubben og hent den udfyldte `.htaccess` (eller kør `php bin/control.php htaccess <siteID>`). Skabelonen ligger i `proxy/htaccess.dist`, hvor `#klubbens-siteID#.klatremusen.frisgard.dk` er adressen, der proxy'es til.
+2. Tryk **Eget domæne** på klubben og hent den udfyldte `.htaccess` (eller kør `php bin/control.php htaccess <siteID>`). Skabelonen ligger i `proxy/htaccess.dist`, hvor `#klubbens-siteID#.klatretech.dk` er adressen, der proxy'es til.
 3. Læg filen som `.htaccess` i webroden for klubbens domæne. Webserveren dér skal have `mod_rewrite`, `mod_proxy` og `mod_proxy_http`, **`SSLProxyEngine On`** i virtual host-konfigurationen (det kan ikke stå i `.htaccess`) og et TLS-certifikat til domænet. Mange webhoteller tillader ikke proxy i `.htaccess`, så spørg udbyderen.
 
 klatremusen genkender klubbens domæne både via `X-Forwarded-Host` (som mod_proxy sætter) og via `Host` (hvis proxyen bruger `ProxyPreserveHost On`). Andre værdier i `X-Forwarded-Host` ignoreres.
@@ -116,13 +116,13 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 
 ## Installation
-1. **DNS:** en A-post for hoveddomænet (`klatremusen.frisgard.dk`) og en wildcard-post (`*.klatremusen.frisgard.dk`) til serveren.
-2. **TLS:** et certifikat, der dækker både hoveddomænet og `*.klatremusen.frisgard.dk` (wildcard-certifikater fra Let's Encrypt kræver DNS-validering).
+1. **DNS:** en A-post for hoveddomænet (`klatretech.dk`) og en wildcard-post (`*.klatretech.dk`) til serveren.
+2. **TLS:** et certifikat, der dækker både hoveddomænet og `*.klatretech.dk` (wildcard-certifikater fra Let's Encrypt kræver DNS-validering).
 3. **Webserver:** PHP 8.1+ med `pdo_mysql`, `mbstring`, `openssl` og `sodium`. Hoveddomænet og alle subdomæner skal pege på samme mappe, fx i Apache:
    ```
    <VirtualHost *:443>
-       ServerName  klatremusen.frisgard.dk
-       ServerAlias *.klatremusen.frisgard.dk
+       ServerName  klatretech.dk
+       ServerAlias *.klatretech.dk
        DocumentRoot /var/www/klatremusen
        <Directory /var/www/klatremusen>
            AllowOverride All
@@ -149,7 +149,7 @@ Tabellerne oprettes og opdateres automatisk. `data/` bruges kun til fx `mail.log
 Ret ikke i `config.php`. Opret i stedet `config.local.php` i roden – den er ikke i git (så `git pull` overskriver den ikke) og er spærret for webben. Alt, der ikke står i den, får standardværdien:
 ```php
 <?php
-const MAIN_DOMAIN = 'klatremusen.frisgard.dk';           // kontrolpanel her, klubber på *.MAIN_DOMAIN
+const MAIN_DOMAIN = 'klatretech.dk';                     // kontrolpanel her, klubber på *.MAIN_DOMAIN
 const APP_KEY     = '…64 hex-tegn…';                     // php -r "echo bin2hex(random_bytes(32));" – mist den ikke
 const MAIL_FROM   = 'klatremusen <noreply@example.dk>';  // tom = der sendes ingen mails
 

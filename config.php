@@ -10,7 +10,7 @@ defined('APP_TIMEZONE') || define('APP_TIMEZONE', 'Europe/Copenhagen');
  * subdomæne, fx https://klatreklubben.MAIN_DOMAIN/. DNS skal have en wildcard-post (*.MAIN_DOMAIN),
  * og webserveren skal sende både hoveddomænet og alle subdomæner til denne mappe.
  */
-defined('MAIN_DOMAIN') || define('MAIN_DOMAIN', 'klatremusen.frisgard.dk');
+defined('MAIN_DOMAIN') || define('MAIN_DOMAIN', 'klatretech.dk');
 defined('PUBLIC_SCHEME') || define('PUBLIC_SCHEME', 'https');
 defined('PUBLIC_PORT') || define('PUBLIC_PORT', '');   // kun hvis der ikke bruges 443/80, fx '8080'
 
