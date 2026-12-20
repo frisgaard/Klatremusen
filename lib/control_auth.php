@@ -213,7 +213,7 @@ function control_header(string $title, ?array $admin = null): void
     <meta name="robots" content="noindex, nofollow">
     <meta name="csrf-token" content="<?= h(csrf_token()) ?>">
     <title><?= h($title) ?> · <?= h(APP_NAME) ?> kontrolpanel</title>
-    <link rel="stylesheet" href="../assets/style.css?v=19">
+    <link rel="stylesheet" href="../assets/style.css?v=20">
 </head>
 <body class="page-control">
 <header class="topbar">
@@ -240,8 +240,8 @@ function control_footer(array $scripts = []): void
 </main>
 <footer class="footer wrap"><?= h(APP_NAME) ?> · globalt kontrolpanel</footer>
 <script src="../assets/vendor/jquery.min.js"></script>
-<script src="../assets/common.js?v=19"></script>
-<?php foreach ($scripts as $s): ?><script src="../assets/<?= h($s) ?>?v=19"></script><?php endforeach; ?>
+<script src="../assets/common.js?v=20"></script>
+<?php foreach ($scripts as $s): ?><script src="../assets/<?= h($s) ?>?v=20"></script><?php endforeach; ?>
 </body>
 </html>
 <?php

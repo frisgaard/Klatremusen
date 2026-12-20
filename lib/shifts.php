@@ -11,7 +11,7 @@ declare(strict_types=1);
  *     der trykker "Tag vagten", overtager den, og afbuddet er dermed godkendt.
  *  3. Arrangøren fjerner personen fra vagten med "Tildel".
  *
- * bin/cron.php tjekker STAFFING_ALERT_DAYS dage før hvert event, om der er nok instruktører
+ * bin/cron.php tjekker et antal dage (Indstillinger, standard STAFFING_ALERT_DAYS) før hvert event, om der er nok instruktører
  * (føl tæller ikke – de kan ikke stå alene) og efterlyser ellers hjælpere på Facebook eller
  * advarer administratorer og koordinatorer pr. mail.
  */
@@ -209,7 +209,7 @@ function staff_users(): array
 }
 
 /**
- * Events inden for de næste STAFFING_ALERT_DAYS dage: faste kurser, valgte slutdatoer og datoer,
+ * Events inden for de næste staffing_alert_days() dage: faste kurser, valgte slutdatoer og datoer,
  * der har (eller har haft) tildelte vagter.
  */
 function upcoming_events(): array
@@ -221,7 +221,7 @@ function upcoming_events(): array
                OR EXISTS (SELECT 1 FROM assignments a WHERE a.option_id = o.id)
                OR EXISTS (SELECT 1 FROM assignment_cancellations c WHERE c.option_id = o.id))
         ORDER BY o.date, o.start_time");
-    $st->execute([date('Y-m-d'), date('Y-m-d', strtotime('+' . STAFFING_ALERT_DAYS . ' days'))]);
+    $st->execute([date('Y-m-d'), date('Y-m-d', strtotime('+' . staffing_alert_days() . ' days'))]);
     return $st->fetchAll();
 }
 
@@ -267,27 +267,146 @@ function event_info(array $o): array
     return $s + ['solo_approved_by' => $by, 'solo_approved_at' => $o['solo_approved_at'] ?? null];
 }
 
+/* --------------------------------------------------------------------- Facebook */
+
+/** Standardtekst til efterlysning af hjælpere. Pladsholdere: se FACEBOOK_PLACEHOLDERS. */
+const FACEBOOK_DEFAULT_MESSAGE = "🧗 Vi mangler hjælpere med sikringskursus!\n\nKursus {tidspunkt}{, sted}.\nVi mangler {antal_tekst}. "
+    . "Har du sikringskursus og lyst til at give en hånd med, så skriv til os her på siden. Tak! 💪";
+
+const FACEBOOK_PLACEHOLDERS = [
+    '{titel}' => 'afstemningens titel', '{kursus}' => 'kursustypen, fx K1', '{tidspunkt}' => 'dato og tidsrum',
+    '{sted}' => 'stedet', '{, sted}' => 'komma + stedet (intet, hvis der ikke er et sted)',
+    '{antal}' => 'antal manglende', '{antal_tekst}' => '"1 hjælper" / "2 hjælpere"', '{klub}' => 'klubbens navn',
+];
+
+/** Antal dage før et kursus, bemandingen tjekkes (klubbens indstilling, ellers STAFFING_ALERT_DAYS) */
+function staffing_alert_days(): int
+{
+    $d = (int)setting('staffing_alert_days', (string)STAFFING_ALERT_DAYS);
+    return max(1, min(30, $d));
+}
+
+/** Klubbens Facebook-opsætning. Token og app-hemmelighed ligger krypteret i klubbens database. */
+function fb_config(): array
+{
+    $dec = function (string $k): string {
+        $v = setting($k);
+        try {
+            return $v !== '' ? decrypt_secret($v) : '';
+        } catch (Throwable $e) {
+            error_log('[klatremusen] kan ikke dekryptere ' . $k . ': ' . $e->getMessage());
+            return '';
+        }
+    };
+    $pageId = setting('facebook_page_id', FACEBOOK_PAGE_ID);
+    $token = $dec('facebook_page_token_enc') ?: FACEBOOK_PAGE_TOKEN;
+    $enabled = setting('facebook_enabled');
+    return [
+        // Ikke valgt endnu: slået til, hvis siden er sat op
+        'enabled' => $enabled === '' ? ($pageId !== '' && $token !== '') : $enabled === '1',
+        'page_id' => $pageId, 'token' => $token, 'page_name' => setting('facebook_page_name'),
+        'app_id' => setting('facebook_app_id'), 'app_secret' => $dec('facebook_app_secret_enc'),
+        'message' => setting('facebook_message') ?: FACEBOOK_DEFAULT_MESSAGE,
+    ];
+}
+
+/** Kald Graph API. Returnerer [http-status, json|null]. Med app-hemmelighed signeres kaldet (appsecret_proof). */
+function fb_graph(string $method, string $path, array $params, ?array $cfg = null): array
+{
+    $cfg ??= fb_config();
+    if (isset($params['access_token']) && $cfg['app_secret'] !== '') {
+        $params['appsecret_proof'] = hash_hmac('sha256', $params['access_token'], $cfg['app_secret']);
+    }
+    $url = rtrim(FACEBOOK_GRAPH_URL, '/') . '/' . ltrim($path, '/');
+    $http = ['method' => $method, 'timeout' => 20, 'ignore_errors' => true];
+    if ($method === 'GET') {
+        $url .= '?' . http_build_query($params);
+    } else {
+        $http['header'] = "Content-Type: application/x-www-form-urlencoded\r\n";
+        $http['content'] = http_build_query($params);
+    }
+    $res = @file_get_contents($url, false, stream_context_create(['http' => $http]));
+    $status = 0;
+    foreach ($http_response_header ?? [] as $h) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) {
+            $status = (int)$m[1];
+        }
+    }
+    $json = is_string($res) ? json_decode($res, true) : null;
+    return [$status, is_array($json) ? $json : null];
+}
+
+function fb_error(?array $json): string
+{
+    return 'Facebook-fejl: ' . ($json['error']['message'] ?? 'Intet svar fra Facebook');
+}
+
+/** Teksten til en efterlysning ud fra klubbens skabelon */
+function facebook_message(array $o, array $s, ?string $template = null): string
+{
+    $place = trim((string)($o['location'] ?? ''));
+    $n = (int)$s['missing'];
+    return strtr($template ?? fb_config()['message'], [
+        '{titel}' => (string)$o['title'], '{kursus}' => (string)$s['category'], '{tidspunkt}' => event_when($o),
+        '{sted}' => $place, '{, sted}' => $place !== '' ? ', ' . $place : '',
+        '{antal}' => (string)$n, '{antal_tekst}' => $n . ($n === 1 ? ' hjælper' : ' hjælpere'), '{klub}' => club_name(),
+    ]);
+}
+
 /** Opslag på klubbens Facebook-side. Returnerer [ok, detalje]. */
 function facebook_post(string $message): array
 {
-    $pageId = setting('facebook_page_id', FACEBOOK_PAGE_ID);
-    $token = setting('facebook_page_token', FACEBOOK_PAGE_TOKEN);
-    if ($pageId === '' || $token === '') {
-        return [false, 'Facebook er ikke sat op (side-id og adgangstoken under Indstillinger).'];
+    $cfg = fb_config();
+    if ($cfg['page_id'] === '' || $cfg['token'] === '') {
+        return [false, 'Facebook er ikke sat op (side-id og sideadgangstoken under Indstillinger).'];
     }
-    $url = rtrim(FACEBOOK_GRAPH_URL, '/') . '/' . rawurlencode($pageId) . '/feed';
-    $ctx = stream_context_create(['http' => [
-        'method' => 'POST', 'timeout' => 20, 'ignore_errors' => true,
-        'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
-        'content' => http_build_query(['message' => $message, 'access_token' => $token]),
-    ]]);
-    $res = @file_get_contents($url, false, $ctx);
-    $json = is_string($res) ? json_decode($res, true) : null;
-    if (is_array($json) && isset($json['id'])) {
+    [, $json] = fb_graph('POST', rawurlencode($cfg['page_id']) . '/feed', ['message' => $message, 'access_token' => $cfg['token']], $cfg);
+    if (isset($json['id'])) {
         return [true, 'Opslag ' . $json['id']];
     }
-    $err = is_array($json) && isset($json['error']['message']) ? $json['error']['message'] : 'Intet svar fra Facebook';
-    return [false, 'Facebook-fejl: ' . $err];
+    return [false, fb_error($json)];
+}
+
+/** Tjek at side-id og token virker. Returnerer [ok, sidens navn eller fejl]. */
+function facebook_test(): array
+{
+    $cfg = fb_config();
+    if ($cfg['page_id'] === '' || $cfg['token'] === '') {
+        return [false, 'Udfyld side-id og sideadgangstoken først.'];
+    }
+    [, $json] = fb_graph('GET', rawurlencode($cfg['page_id']), ['fields' => 'id,name', 'access_token' => $cfg['token']], $cfg);
+    if (isset($json['id'])) {
+        $name = (string)($json['name'] ?? $json['id']);
+        setting_set('facebook_page_name', $name);
+        return [true, $name];
+    }
+    return [false, fb_error($json)];
+}
+
+/**
+ * Lav et sideadgangstoken, der ikke udløber, ud fra et kortvarigt brugertoken (fx fra Graph API
+ * Explorer). Kræver app-id og app-hemmelighed. Returnerer [ok, besked].
+ */
+function facebook_exchange_token(string $userToken): array
+{
+    $cfg = fb_config();
+    if ($cfg['app_id'] === '' || $cfg['app_secret'] === '' || $cfg['page_id'] === '') {
+        return [false, 'Udfyld side-id, app-id og app-hemmelighed først.'];
+    }
+    [, $json] = fb_graph('GET', 'oauth/access_token', ['grant_type' => 'fb_exchange_token', 'client_id' => $cfg['app_id'],
+        'client_secret' => $cfg['app_secret'], 'fb_exchange_token' => $userToken], $cfg);
+    if (empty($json['access_token'])) {
+        return [false, fb_error($json)];
+    }
+    // Et sidetoken hentet med et langtidsbrugertoken udløber ikke
+    [, $page] = fb_graph('GET', rawurlencode($cfg['page_id']), ['fields' => 'id,name,access_token', 'access_token' => $json['access_token']], $cfg);
+    if (empty($page['access_token'])) {
+        return [false, isset($page['error']) ? fb_error($page)
+            : 'Brugeren er ikke administrator af siden, eller tokenet mangler tilladelsen pages_manage_posts.'];
+    }
+    setting_set('facebook_page_token_enc', encrypt_secret((string)$page['access_token']));
+    setting_set('facebook_page_name', (string)($page['name'] ?? $cfg['page_id']));
+    return [true, (string)($page['name'] ?? $cfg['page_id'])];
 }
 
 function event_when(array $o): string
@@ -303,6 +422,7 @@ function event_when(array $o): string
 function check_staffing(): array
 {
     expire_trainees();
+    $fbOn = fb_config()['enabled'];
     $log = [];
     $alerted = [];
     foreach (db()->query('SELECT option_id FROM staffing_alerts') as $r) {
@@ -326,12 +446,10 @@ function check_staffing(): array
         $channel = 'mail';
         $ok = false;
         $detail = '';
-        if ($s['helpers_allowed'] && $s['full'] > 0) {
+        $canPost = $s['helpers_allowed'] && $s['full'] > 0;
+        if ($canPost && $fbOn) {
             $channel = 'facebook';
-            $msg = "🧗 Vi mangler hjælpere med sikringskursus!\n\n"
-                . 'Kursus ' . $when . ($o['location'] ? ', ' . $o['location'] : '') . ".\n"
-                . 'Vi mangler ' . $s['missing'] . ($s['missing'] === 1 ? ' hjælper' : ' hjælpere') . '. '
-                . "Har du sikringskursus og lyst til at give en hånd med, så skriv til os her på siden. Tak! 💪";
+            $msg = facebook_message($o, $s);
             [$ok, $detail] = facebook_post($msg);
             $note = $ok ? "Der er lagt en efterlysning af hjælpere på klubbens Facebook-side.\n\n"
                 : "Efterlysningen kunne IKKE lægges på Facebook ($detail).\nDel venligst denne tekst manuelt:\n\n---\n$msg\n---\n\n";
@@ -350,7 +468,9 @@ function check_staffing(): array
                         ? "Der er ingen instruktør, der ikke er føl. Føl og hjælpere må kun stå alene, hvis de er mindst 2, og en "
                           . "administrator eller koordinator har godkendt det" . ($s['solo_possible'] ? ' – det kan gøres under Bemanding på afstemningen' : '')
                           . ".\n" . ($s['helpers_allowed'] ? "Der efterlyses derfor ikke hjælpere på Facebook, før der er en instruktør.\n" : '')
-                        : "Kurset tillader ikke hjælpere, så der skal findes instruktører.\n")
+                        : ($canPost
+                            ? "Facebook-opslag er slået fra under Indstillinger. Del evt. selv denne efterlysning:\n\n---\n" . facebook_message($o, $s) . "\n---\n"
+                            : "Kurset tillader ikke hjælpere, så der skal findes instruktører.\n"))
                     . "\n"
                     . "Tildel vagter her: $link\n") || $ok;
             }

@@ -86,7 +86,7 @@ $(function () {
             '<label class="field"><span>Max antal føl</span>' + A.numField('trainees_max', null, 'Ingen grænse') + '</label></div>' +
             '<span class="muted small">Kun hele tal fra 1. Antallet af instruktører er et mål, der vises på hver dato. Max antal føl er et loft: når det er nået, kan flere føl ikke svare ja. Tomt felt = ikke angivet / ingen grænse. Begge kan overskrives for det enkelte kursus under <em>Bemanding</em> på afstemningen.</span>' +
             '<label class="check"><input type="checkbox" name="helpers_allowed"> Hjælpere med sikringskursus tilladt</label>' +
-            '<span class="muted small">Mangler kurset instruktører få dage før, efterlyses hjælpere på klubbens Facebook-side. Ellers får administratorer og koordinatorer en advarsel på mail.</span>' +
+            '<span class="muted small">Mangler kurset instruktører få dage før, efterlyses hjælpere på klubbens Facebook-side (slås til og fra under Indstillinger). Ellers får administratorer og koordinatorer en advarsel på mail.</span>' +
             '<label class="field"><span>Kræver instruktørniveau</span>' + levels + '</label>' + several +
             '<span class="muted small">Kun brugere med niveauet – direkte eller gennem et højere niveau, der arver det – kan se afstemninger med kurset. Vælg derfor det laveste niveau, der kan undervise på kurset.</span>' +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');

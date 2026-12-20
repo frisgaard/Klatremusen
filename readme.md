@@ -164,7 +164,7 @@ const PROVISION_DB_USER = 'klatremusen';                  // må oprette databas
 const PROVISION_DB_PASS = '…';
 
 const CANCEL_NOTICE_DAYS  = 7;   // afbud mindst så mange dage før tilbydes andre
-const STAFFING_ALERT_DAYS = 4;   // bemandingstjek så mange dage før et event
+const STAFFING_ALERT_DAYS = 4;   // standard for bemandingstjekket (klubben kan ændre det under Indstillinger)
 
 // const MAIL_LOG_FILE = __DIR__ . '/data/mail.log';     // skriv alle mails i en logfil (fx til test)
 ```
@@ -177,12 +177,15 @@ Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun é
 Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker.
 
 ### Facebook-siden
-Opslag laves via Facebooks Graph API (`POST /{side-id}/feed`). Du skal bruge:
-1. En Facebook-app (developers.facebook.com), hvor en administrator af klubbens side giver tilladelserne `pages_manage_posts` og `pages_read_engagement`.
-2. Sidens **side-id** og et **side-adgangstoken** (Page Access Token). Brug et langtidstoken – et kortvarigt token udløber efter få timer.
-3. Klubbens administrator skriver side-id og token under **Indstillinger** i klubben. Tokenet gemmes i klubbens egen database og vises aldrig igen.
+Hver klub sætter selv Facebook op under **Indstillinger** (kun klubbens administratorer):
+- **Slå efterlysning til/fra.** Slået fra får administratorer og koordinatorer i stedet en mail med teksten, så de selv kan dele den.
+- **Antal dage før kurset**, bemandingen tjekkes (standard 4).
+- **Teksten i opslaget** med pladsholdere som `{kursus}`, `{tidspunkt}`, `{, sted}`, `{antal_tekst}` og `{klub}`.
+- **Side-id og sideadgangstoken** (Page Access Token med `pages_manage_posts`).
+- **App-id og app-hemmelighed** fra klubbens app på developers.facebook.com. Med dem signeres alle kald (`appsecret_proof`), og man kan indsætte et kortvarigt brugertoken fra Graph API Explorer og få gemt et **sidetoken, der ikke udløber**.
+- **Test forbindelsen** viser navnet på den side, opslagene lægges på.
 
-Er Facebook ikke sat op, eller fejler opslaget, får administratorer og koordinatorer teksten på mail i stedet.
+Token og app-hemmelighed gemmes krypteret (med `APP_KEY`) i klubbens database og vises aldrig igen. Opslag laves via Graph API (`POST /{side-id}/feed`). Fejler et opslag, får administratorer og koordinatorer teksten på mail.
 
 ### Adgangsspærring
 **Apache:** al spærring står i `.htaccess` i roden. Den kræver `mod_rewrite` og `AllowOverride All` for mappen. Den spærrer:
@@ -217,7 +220,7 @@ location ~ \.(sqlite|sqlite-wal|sqlite-shm|db|bundle|log|bak|old|orig|swp|dist|s
 | `control/` / `assets/control.js` | Det globale kontrolpanel |
 | `bin/control.php` | Kontrolpanelet fra kommandolinjen (første admin, klubber, import af SQLite) |
 | `proxy/htaccess.dist` | Skabelon til proxy fra klubbens eget domæne |
-| `settings.php` | Klubbens indstillinger (Facebook-side) |
+| `settings.php` | Klubbens indstillinger: bemandingstjek og Facebook (til/fra, tekst, side, app, token) |
 | `lib/legacy_sqlite.php` | Den gamle SQLite-udgaves migreringer (kun til import) |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
 | `lib/shifts.php` | Afbud, overtagelse af vagter og bemandingstjek (Facebook/mail) |

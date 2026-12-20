@@ -374,3 +374,7 @@ input.num-from-1 { max-width: 8rem; }
 table.list .actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 textarea.htaccess { width: 100%; white-space: pre; word-break: normal; }
 .stack > * + * { margin-top: 10px; }
+.settings h3 { margin: 18px 0 6px; font-size: 1rem; }
+.fb-preview { white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-family: inherit; }
+.fb-tools { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+.fb-tools .fb-exchange { margin-top: 12px; }
