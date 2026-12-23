@@ -29,6 +29,48 @@ $(function () {
     };
     var WRITE = { none: 'Læs', pending: 'Skriv afventer', approved: 'Skriv godkendt', rejected: 'Skriv afvist' };
 
+    /* ---------- SSL-certifikater ---------- */
+    function dk(ts) { return ts ? ts.slice(8, 10) + '.' + ts.slice(5, 7) + '.' + ts.slice(0, 4) + ' ' + ts.slice(11, 16) : ''; }
+    function certFor(host) { return (data.certs.list || []).filter(function (c) { return c.hostname === host; })[0] || null; }
+    function certPill(c) {
+        if (!c) return '<span class="status-pill">Intet SSL</span>';
+        if (c.status === 'valid') return '<span class="status-pill ' + (c.last_error ? 'warn' : 'ok') + '" title="' + esc(c.last_error || '') + '">' +
+            (c.force_renew ? 'Fornyes' : 'SSL til ' + dk(c.expires_at).slice(0, 10)) + '</span>';
+        if (c.status === 'pending') return '<span class="status-pill warn">SSL bestilt</span>';
+        if (c.status === 'failed') return '<span class="status-pill bad" title="' + esc(c.last_error || '') + '">SSL fejlet</span>';
+        return '<span class="status-pill">SSL fjernes</span>';
+    }
+    function certsCard(d) {
+        var C = d.certs, h = '<section class="card certs-card"><div class="card-head"><h2>SSL-certifikater</h2>' +
+            (C.enabled ? '<button type="button" class="btn" data-act="cert-add">+ Andet værtsnavn</button>' : '') + '</div>';
+        if (!C.enabled) {
+            return h + '<p class="muted small">Slået fra. Sæt <code>SIMPLY_API_KEY</code> i <code>config.local.php</code> og kør <code>php bin/certs.php run</code> fra cron hvert minut, ' +
+                'så henter klatremusen automatisk certifikater fra Let\'s Encrypt til nye klubber (DNS-validering via Simply.com).</p></section>';
+        }
+        var age = C.last_run ? (Date.parse(C.now.replace(' ', 'T')) - Date.parse(C.last_run.replace(' ', 'T'))) / 60000 : null;
+        h += '<p class="muted small">Certifikaterne hentes fra Let\'s Encrypt' + (C.staging ? ' <strong>(test-serveren – certifikaterne er ikke betroede)</strong>' : '') +
+            ' med DNS-validering via Simply.com og fornyes automatisk. Nye klubber får et certifikat inden for et par minutter.</p>';
+        if (age === null || age > 10) {
+            h += '<div class="alert">Certifikatjobbet (<code>php bin/certs.php run</code>) ' + (age === null ? 'har ikke kørt endnu' : 'kørte sidst ' + esc(dk(C.last_run))) +
+                '. Tjek, at det ligger i cron.</div>';
+        } else {
+            h += '<p class="muted small">Certifikatjobbet kørte sidst ' + esc(dk(C.last_run)) + '.</p>';
+        }
+        h += C.list.length ? '<div class="table-scroll"><table class="list cert-table"><thead><tr><th>Værtsnavn</th><th>Bruges af</th><th>Status</th><th></th></tr></thead><tbody>' +
+            C.list.map(function (c) {
+                var inst = data.installations.filter(function (i) { return i.id === c.installation_id; })[0];
+                var owner = inst ? esc(inst.name) : (c.hostname === C.control_host ? 'Kontrolpanelet' : '<span class="muted">Andet</span>');
+                var extra = !inst && c.hostname !== C.control_host;
+                return '<tr data-host="' + esc(c.hostname) + '"><td>' + esc(c.hostname) + '</td><td class="small">' + owner + '</td>' +
+                    '<td>' + certPill(c) +
+                    (c.last_error ? '<div class="small cert-error">' + esc(c.last_error) + (c.next_attempt_at ? ' · prøver igen ' + esc(dk(c.next_attempt_at)) : '') + '</div>' : '') +
+                    (c.status === 'valid' && c.next_attempt_at && !c.last_error ? '<div class="muted small">Fornyes ' + esc(dk(c.next_attempt_at).slice(0, 10)) + '</div>' : '') + '</td>' +
+                    '<td><div class="actions">' + (c.status !== 'remove' ? '<button type="button" class="btn btn-tiny" data-act="cert-renew">' + (c.status === 'valid' ? 'Forny nu' : 'Prøv igen') + '</button>' : '') +
+                    (extra && c.status !== 'remove' ? '<button type="button" class="btn btn-tiny btn-danger" data-act="cert-remove">Fjern</button>' : '') + '</div></td></tr>';
+            }).join('') + '</tbody></table></div>' : '<p class="muted">Ingen certifikater endnu.</p>';
+        return h + '</section>';
+    }
+
     function render() {
         var d = data, h = '';
         h += '<section class="card"><div class="card-head"><h2>Installationer <span class="muted">(' + d.installations.length + ')</span></h2>' +
@@ -43,7 +85,8 @@ $(function () {
                         (i.custom_domain ? '<div class="muted">→ ' + esc(i.url.replace(/^https?:\/\//, '')) + '</div>' : '') +
                         '<div class="muted">Tabeller ' + esc(i.table_prefix) + '*</div></td>' +
                         '<td>' + (i.users == null ? '<span class="status-pill bad">DB-fejl</span>' : i.users) + '</td>' +
-                        '<td>' + (i.status === 'active' ? '<span class="status-pill ok">Aktiv</span>' : '<span class="status-pill bad">Lukket</span>') + '</td>' +
+                        '<td>' + (i.status === 'active' ? '<span class="status-pill ok">Aktiv</span>' : '<span class="status-pill bad">Lukket</span>') +
+                        (d.certs.enabled ? '<div class="cert-cell">' + certPill(certFor(i.host)) + '</div>' : '') + '</td>' +
                         '<td><div class="actions">' +
                         (i.status === 'active' ? '<button type="button" class="btn btn-tiny btn-primary" data-act="support">Support</button>' : '') +
                         '<button type="button" class="btn btn-tiny" data-act="domain">Eget domæne</button>' +
@@ -53,6 +96,7 @@ $(function () {
                 }).join('') + '</tbody></table></div>';
         }
         h += '</section>';
+        h += certsCard(d);
 
         h += '<section class="card"><h2>Support-adgang</h2><p class="muted small">Et support-link virker i ' + d.link_minutes +
             ' minutter og kun én gang. Det skal bekræftes med din passkey og giver læseadgang i ' + d.support_minutes +
@@ -101,7 +145,8 @@ $(function () {
                 '<label class="field"><span>Eget domæne (valgfrit)</span><input type="text" name="custom_domain" placeholder="fx booking.klatreklubben.dk"></label>' +
                 '<div class="field-row"><label class="field"><span>Administratorens navn</span><input type="text" name="admin_name" maxlength="80"></label>' +
                 '<label class="field"><span>Administratorens e-mail</span><input type="email" name="admin_email" required></label></div>' +
-                '<span class="muted small">Klubbens tabeller oprettes i databasen med præfikset <code>' + esc(data.table_prefix) + '&lt;subdomæne&gt;_</code>.</span>' +
+                '<span class="muted small">Klubbens tabeller oprettes i databasen med præfikset <code>' + esc(data.table_prefix) + '&lt;subdomæne&gt;_</code>.' +
+                (data.certs.enabled ? ' Et SSL-certifikat til subdomænet bestilles automatisk og er klar efter et par minutter.' : '') + '</span>' +
                 '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Opret</button></div></form>');
             var f = $m.find('form')[0];
             $(f.name).on('input', function () {
@@ -118,6 +163,18 @@ $(function () {
                         linkModal('Installationen er oprettet', 'Klubben kører nu på <a href="' + esc(r.url) + '/" target="_blank" rel="noopener">' + esc(r.url) +
                             '</a>. Administratoren har fået en invitation på mail. Linket kan også kopieres herfra:', r.invite_link);
                     }).always(function () { $b.prop('disabled', false).text('Opret'); });
+            });
+        } else if (act === 'cert-renew' || act === 'cert-remove' || act === 'cert-add') {
+            var host = $(el).closest('tr').data('host');
+            if (act === 'cert-add') {
+                host = prompt('Værtsnavn under ' + data.main_domain + ', fx booking.' + data.main_domain + ':');
+                if (!host) return;
+            } else if (act === 'cert-remove' && !confirm('Fjern certifikatet til ' + host + '?')) {
+                return;
+            }
+            A.api(act === 'cert-remove' ? 'cert_remove' : 'cert_request', { hostname: host }).done(function () {
+                A.toast(act === 'cert-remove' ? 'Certifikatet fjernes ved næste kørsel' : 'Certifikatet hentes ved næste kørsel af certifikatjobbet', 'success');
+                load();
             });
         } else if (act === 'support') {
             i = inst(el);

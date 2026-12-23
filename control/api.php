@@ -18,7 +18,7 @@ const CONTROL_ACTIONS = [
     'key_register_options' => 'enroll', 'key_register' => 'enroll', 'key_delete' => 'ok',
     'overview' => 'ok', 'installation_create' => 'ok', 'installation_status' => 'ok', 'installation_invite' => 'ok',
     'installation_delete' => 'ok', 'installation_domain' => 'ok', 'installation_htaccess' => 'ok', 'support_start' => 'ok', 'support_end' => 'ok', 'support_log' => 'ok',
-    'admin_invite' => 'ok', 'admin_delete' => 'ok',
+    'admin_invite' => 'ok', 'admin_delete' => 'ok', 'cert_request' => 'ok', 'cert_remove' => 'ok',
 ];
 
 function out(array $data, int $code = 200): never
@@ -155,9 +155,10 @@ function control_overview(array $in, array $a): array
             'id' => (int)$i['id'], 'slug' => $i['slug'], 'name' => $i['name'], 'url' => tenant_url($i), 'status' => $i['status'],
             'custom_domain' => $i['custom_domain'], 'public_url' => tenant_public_url($i),
             'admin_email' => $i['admin_email'], 'table_prefix' => tenant_prefix($i['slug']),
-            'created_at' => $i['created_at'], 'users' => $users,
+            'created_at' => $i['created_at'], 'users' => $users, 'host' => tenant_host($i),
         ];
     }
+    $certs = array_map('cert_public', $db->query('SELECT * FROM certificates ORDER BY hostname')->fetchAll());
     $grants = array_map(fn($g) => [
         'id' => (int)$g['id'], 'installation' => $g['inst_name'], 'slug' => $g['slug'], 'admin' => $g['admin_name'],
         'reason' => $g['reason'], 'created_at' => $g['created_at'], 'used_at' => $g['used_at'],
@@ -181,7 +182,52 @@ function control_overview(array $in, array $a): array
         'me' => ['id' => (int)$a['id'], 'name' => $a['name'], 'email' => $a['email']],
         'main_domain' => main_domain(), 'app_path' => app_path(), 'table_prefix' => TABLE_PREFIX,
         'support_minutes' => SUPPORT_SESSION_MINUTES, 'link_minutes' => SUPPORT_LINK_MINUTES,
+        'certs' => ['enabled' => certs_enabled(), 'list' => $certs, 'last_run' => control_setting('certs_last_run'),
+                    'control_host' => control_host(), 'now' => now(),
+                    'staging' => str_contains(ACME_DIRECTORY, 'staging')],
     ];
+}
+
+/* ------------------------------------------------------------- SSL-certifikater */
+
+function cert_host_in(array $in): string
+{
+    $h = strtolower(trim(str_in($in, 'hostname', 253, 'Værtsnavn'), ". \t"));
+    if (!cert_host_allowed($h)) {
+        throw new ApiError('Certifikater kan kun laves til værtsnavne under ' . main_domain() . ' (fx noget.' . main_domain() . ').', 422);
+    }
+    return $h;
+}
+
+/** Bestil et nyt certifikat eller forny et eksisterende nu */
+function control_cert_request(array $in, array $a): array
+{
+    if (!certs_enabled()) {
+        throw new ApiError('SSL-certifikater er ikke slået til (SIMPLY_API_KEY i config.local.php).', 409);
+    }
+    $host = cert_host_in($in);
+    $existing = cert_find($host);
+    if ($existing && $existing['status'] === 'remove') {
+        throw new ApiError('Certifikatet er ved at blive fjernet. Prøv igen om et par minutter.', 409);
+    }
+    $inst = null;
+    if (preg_match('/^([a-z0-9-]+)\.' . preg_quote(main_domain(), '/') . '$/', $host, $m)) {
+        $inst = find_installation_by_slug($m[1]);
+    }
+    cert_request($host, $inst ? (int)$inst['id'] : null, true);
+    return ['certificate' => cert_public(cert_find($host))];
+}
+
+/** Fjern et ekstra certifikat (ikke klubbernes eller kontrolpanelets) */
+function control_cert_remove(array $in, array $a): array
+{
+    $host = cert_host_in($in);
+    $c = cert_find($host) ?? throw new ApiError('Certifikatet findes ikke.', 404);
+    if ($c['installation_id'] !== null || $host === control_host()) {
+        throw new ApiError('Certifikatet hører til en klub eller kontrolpanelet og kan ikke fjernes her.', 409);
+    }
+    cert_release($host);
+    return [];
 }
 
 /* --------------------------------------------------------------- installationer */
@@ -264,6 +310,9 @@ function control_installation_delete(array $in, array $a): array
     }
     control_db()->prepare('DELETE FROM installations WHERE id = ?')->execute([$inst['id']]);
     drop_tenant_tables($inst['slug']);
+    if (cert_find(tenant_host($inst))) {
+        cert_release(tenant_host($inst));   // bin/certs.php sletter certifikatet og vhost'en
+    }
     return [];
 }
 

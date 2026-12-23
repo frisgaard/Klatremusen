@@ -19,7 +19,7 @@ const TENANT_TABLES = ['schema_version', 'settings', 'users', 'user_tokens', 'we
 
 /** Kontrolpanelets tabeller (uden præfiks) */
 const CONTROL_TABLES = ['schema_version', 'global_admins', 'global_admin_keys', 'global_admin_invites', 'installations',
-    'support_grants', 'support_log', 'control_failures'];
+    'support_grants', 'support_log', 'control_failures', 'certificates', 'control_settings'];
 
 /**
  * PDO-forbindelse, der sætter et præfiks på de kendte tabelnavne i al SQL.
@@ -487,5 +487,30 @@ function control_migrate(PDO $pdo): void
             ) $t
         SQL);
         set_schema_version($pdo, 1);
+    }
+    if ($v < 2) {
+        $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+        run_sql_script($pdo, <<<SQL
+            CREATE TABLE IF NOT EXISTS certificates (
+                id              INT AUTO_INCREMENT PRIMARY KEY,
+                hostname        VARCHAR(253) NOT NULL UNIQUE,
+                installation_id INT NULL,
+                status          VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','valid','failed','remove')),
+                force_renew     TINYINT NOT NULL DEFAULT 0,
+                expires_at      VARCHAR(19) NULL,
+                issued_at       VARCHAR(19) NULL,
+                attempts        INT NOT NULL DEFAULT 0,
+                next_attempt_at VARCHAR(19) NULL,
+                last_error      VARCHAR(1000) NULL,
+                requested_at    VARCHAR(19) NOT NULL,
+                updated_at      VARCHAR(19) NOT NULL,
+                FOREIGN KEY (installation_id) REFERENCES installations(id) ON DELETE SET NULL
+            ) $t;
+            CREATE TABLE IF NOT EXISTS control_settings (
+                k VARCHAR(60) NOT NULL PRIMARY KEY,
+                v VARCHAR(1000) NOT NULL
+            ) $t
+        SQL);
+        set_schema_version($pdo, 2);
     }
 }

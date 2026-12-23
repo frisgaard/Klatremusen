@@ -126,7 +126,7 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
 
 ## Installation
 1. **DNS:** en wildcard-post (`*.klatretech.dk`) til serveren. Kontrolpanelet bruger `control.klatretech.dk`.
-2. **TLS:** et wildcard-certifikat til `*.klatretech.dk` (wildcard-certifikater fra Let's Encrypt kræver DNS-validering).
+2. **TLS:** klatremusen kan selv hente et Let's Encrypt-certifikat til hver klub og til kontrolpanelet via Simply.com's DNS-API (se *SSL-certifikater* nedenfor). Alternativt et wildcard-certifikat til `*.klatretech.dk`.
 3. **Webserver:** PHP 8.1+ med `pdo_mysql`, `mbstring`, `openssl` og `sodium`. Stien `/musen/` på **alle** subdomæner skal pege på klatremusen-mappen. Resten af subdomænerne er fri til andre systemer.
 
    **Apache** (kræver `mod_rewrite`; al routing og spærring står i `.htaccess`):
@@ -203,6 +203,65 @@ Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun é
 ```
 Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker.
 
+### SSL-certifikater (Let's Encrypt via Simply.com)
+Når en klub oprettes, bestilles et certifikat til `<siteID>.klatretech.dk` automatisk (og ét til `control.klatretech.dk`). Valideringen sker via DNS (dns-01): klatremusen opretter TXT-posten `_acme-challenge.<værtsnavn>` gennem Simply.com's API, Let's Encrypt tjekker den, og posten slettes igen. Det er en PHP-udgave af [certbot-dns-simply](https://github.com/JohNan/certbot-dns-simply) med en indbygget ACME-klient, så certbot ikke skal installeres. Certifikaterne fornyes automatisk 30 dage før udløb.
+
+I kontrolpanelet ser du under **SSL-certifikater** status, udløb og eventuelle fejl, og du kan forny et certifikat, prøve igen efter en fejl og tilføje certifikater til andre værtsnavne under hoveddomænet (fx til andre systemer). Slettes en klub, fjernes dens certifikat også. Fejlede forsøg gentages med stigende pause (15 min → højst et døgn), så Let's Encrypts grænser ikke rammes.
+
+**Opsætning:**
+1. Opret en API-nøgle hos Simply.com (**Konto → API-nøgler**).
+2. I `config.local.php`:
+   ```php
+   const SIMPLY_API_KEY      = '…';
+   const ACME_EMAIL          = 'dig@example.dk';      // Let's Encrypt skriver hertil, hvis et certifikat ikke bliver fornyet
+   const CERT_DIR            = '/var/lib/klatremusen/certs';
+   const CERT_VHOST_DIR      = '/etc/apache2/klatremusen-sites';     // kun Apache
+   const CERT_VHOST_INCLUDE  = '/etc/apache2/klatretech-common.conf'; // kun Apache
+   const CERT_RELOAD_COMMAND = 'apachectl configtest && apachectl graceful';
+   // const ACME_DIRECTORY = 'https://acme-staging-v02.api.letsencrypt.org/directory';  // prøv først mod test-serveren
+   ```
+3. Kør certifikatjobbet fra **roots** crontab hvert minut (det skal kunne skrive i `CERT_DIR` og genindlæse webserveren; sørg for, at klatremusen-mappen ikke kan skrives af webserverbrugeren):
+   ```
+   * * * * *  php /var/www/klatremusen/bin/certs.php run >> /var/log/klatremusen-certs.log 2>&1
+   ```
+   Kontrolpanelet advarer, hvis jobbet ikke har kørt i 10 minutter.
+
+Filerne lægges i `CERT_DIR/live/<værtsnavn>/` (`fullchain.pem`, `privkey.pem`, `cert.pem`, `chain.pem`). Private nøgler gemmes kun dér (0600) – aldrig i databasen.
+
+**Apache** vælger certifikat ud fra værtsnavnet (SNI), så hvert værtsnavn får sin egen vhost, som klatremusen skriver i `CERT_VHOST_DIR`. Læg det fælles indhold (DocumentRoot, `Alias /musen …` osv.) i `CERT_VHOST_INCLUDE`, og inkludér vhost'erne i den globale konfiguration:
+```
+# /etc/apache2/klatretech-common.conf
+DocumentRoot /var/www/klatretech
+Alias /musen /var/www/klatremusen
+<Directory /var/www/klatremusen>
+    AllowOverride All
+    Require all granted
+</Directory>
+
+# /etc/apache2/sites-enabled/klatretech.conf
+<VirtualHost *:80>
+    ServerName  klatretech.dk
+    ServerAlias *.klatretech.dk
+    Include /etc/apache2/klatretech-common.conf
+</VirtualHost>
+IncludeOptional /etc/apache2/klatremusen-sites/*.conf
+```
+(`a2enmod ssl rewrite`. Når et certifikat er hentet, kan du sende port 80 videre til https.)
+
+**nginx** kan vælge certifikatet direkte ud fra værtsnavnet, så `CERT_VHOST_DIR` skal ikke sættes:
+```
+server {
+    listen 443 ssl;
+    server_name *.klatretech.dk;
+    ssl_certificate     /var/lib/klatremusen/certs/live/$ssl_server_name/fullchain.pem;
+    ssl_certificate_key /var/lib/klatremusen/certs/live/$ssl_server_name/privkey.pem;
+    # … location-blokkene fra Installation
+}
+```
+med `CERT_RELOAD_COMMAND = 'nginx -s reload'`.
+
+Fra kommandolinjen: `php bin/certs.php list`, `run [værtsnavn]`, `add <værtsnavn>`, `renew <værtsnavn>`, `remove <værtsnavn>` og `vhosts` (skriv alle Apache-vhosts igen).
+
 ### Facebook-siden
 Hver klub sætter selv Facebook op under **Indstillinger** (kun klubbens administratorer):
 - **Slå efterlysning til/fra.** Slået fra får administratorer og koordinatorer i stedet en mail med teksten, så de selv kan dele den.
@@ -239,6 +298,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `control/` / `assets/control.js` | Det globale kontrolpanel |
 | `bin/control.php` | Kontrolpanelet fra kommandolinjen (første admin, klubber, import af SQLite) |
 | `proxy/htaccess.dist` | Skabelon til proxy fra klubbens eget domæne |
+| `lib/certs.php` / `bin/certs.php` | SSL-certifikater: ACME-klient (Let's Encrypt), Simply.com DNS, filer, vhosts og fornyelse |
 | `settings.php` | Klubbens indstillinger: bemandingstjek og Facebook (til/fra, tekst, side, app, token) |
 | `lib/legacy_sqlite.php` | Den gamle SQLite-udgaves migreringer (kun til import) |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |

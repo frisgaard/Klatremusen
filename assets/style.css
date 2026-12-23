@@ -365,6 +365,8 @@ input.num-from-1 { max-width: 8rem; }
 .status-pill.ok { background: var(--yes-bg); color: #166534; }
 .status-pill.warn { background: var(--maybe-bg); color: #92400e; }
 .status-pill.bad { background: #fee2e2; color: #991b1b; }
+.cert-cell { margin-top: 4px; }
+.cert-error { color: #991b1b; max-width: 32em; margin-top: 2px; word-break: break-word; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }

@@ -55,9 +55,15 @@ function control_url(): string
 }
 
 /** Klubbens direkte adresse: https://<siteID>.MAIN_DOMAIN/musen (bruges bl.a. til support-links) */
+/** Klubbens værtsnavn under hoveddomænet, fx ojkk.klatretech.dk */
+function tenant_host(array $inst): string
+{
+    return $inst['slug'] . '.' . main_domain();
+}
+
 function tenant_url(array $inst): string
 {
-    return public_base($inst['slug'] . '.' . main_domain()) . app_path();
+    return public_base(tenant_host($inst)) . app_path();
 }
 
 /** Den adresse klubbens brugere ser: klubbens eget domæne, hvis det er sat, ellers subdomænet */
@@ -304,7 +310,11 @@ function provision_installation(string $slug, string $name, string $adminEmail, 
         drop_tenant_tables($slug);
         throw $e;
     }
-    return find_installation_by_slug($slug);
+    $inst = find_installation_by_slug($slug);
+    if (certs_enabled()) {
+        cert_request(tenant_host($inst), (int)$inst['id']);   // hentes af bin/certs.php
+    }
+    return $inst;
 }
 
 /** Slet alle klubbens tabeller (kun tabellerne med præfikset for præcis denne klub) */

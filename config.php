@@ -36,6 +36,25 @@ defined('DB_USER') || define('DB_USER', '');
 defined('DB_PASS') || define('DB_PASS', '');
 defined('TABLE_PREFIX') || define('TABLE_PREFIX', 'klatremusen_');
 
+/*
+ * SSL-certifikater fra Let's Encrypt til <siteID>.MAIN_DOMAIN og kontrolpanelet, valideret via DNS
+ * (dns-01) med Simply.com's API. Slået til, når SIMPLY_API_KEY er sat. Certifikaterne hentes af
+ * bin/certs.php, som cron kører hvert minut (se readme.md).
+ */
+defined('SIMPLY_API_KEY') || define('SIMPLY_API_KEY', '');        // Simply.com: Konto → API-nøgler
+defined('SIMPLY_API_URL') || define('SIMPLY_API_URL', 'https://api.simply.com/2');
+defined('ACME_DIRECTORY') || define('ACME_DIRECTORY', 'https://acme-v02.api.letsencrypt.org/directory');
+// Test: 'https://acme-staging-v02.api.letsencrypt.org/directory' (ikke-betroede certifikater, høje grænser)
+defined('ACME_EMAIL') || define('ACME_EMAIL', '');                // Let's Encrypt skriver hertil om problemer
+defined('ACME_CA_FILE') || define('ACME_CA_FILE', '');            // kun til test mod en lokal ACME-server
+defined('CERT_DIR') || define('CERT_DIR', '/var/lib/klatremusen/certs');   // live/<værtsnavn>/fullchain.pem + privkey.pem
+defined('CERT_VHOST_DIR') || define('CERT_VHOST_DIR', '');        // Apache: skriv <værtsnavn>.conf hertil ('' = nej)
+defined('CERT_VHOST_INCLUDE') || define('CERT_VHOST_INCLUDE', '/etc/apache2/klatretech-common.conf');
+defined('CERT_RELOAD_COMMAND') || define('CERT_RELOAD_COMMAND', '');   // fx 'apachectl configtest && apachectl graceful'
+defined('CERT_PROPAGATION_SECONDS') || define('CERT_PROPAGATION_SECONDS', 60);   // ventetid efter TXT-posten
+defined('CERT_RENEW_DAYS') || define('CERT_RENEW_DAYS', 30);      // forny så mange dage før udløb
+
+
 // Support: engangslinket gælder så mange minutter, og en support-session så mange minutter
 defined('SUPPORT_LINK_MINUTES') || define('SUPPORT_LINK_MINUTES', 15);
 defined('SUPPORT_SESSION_MINUTES') || define('SUPPORT_SESSION_MINUTES', 120);

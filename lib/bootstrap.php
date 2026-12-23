@@ -264,6 +264,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/shifts.php';
 require_once __DIR__ . '/publish.php';
 require_once __DIR__ . '/support.php';
+require_once __DIR__ . '/certs.php';
 
 // En support-session kan ikke logge ind, oprette konti eller rette "sin egen" konto
 if (PHP_SAPI !== 'cli' && !defined('KM_CONTROL_PAGE') && !empty($_SESSION['support'])
