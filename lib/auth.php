@@ -281,11 +281,11 @@ function bump_session_version(int $userId): void
 function safe_next(?string $next): string
 {
     $next = (string)$next;
-    // Kun relative stier i samme app – ingen "//evil.com" eller "https://…"
-    if ($next === '' || !preg_match('#^[A-Za-z0-9_\-]+\.php(\?[^\s]*)?$#', $next)) {
-        return 'index.php';
+    // Kun relative sider i samme app – ingen "//evil.com" eller "https://…"
+    if ($next === '' || !preg_match('#^([a-z][a-z0-9\-]*)(\.php)?(\?[^\s]*)?$#', $next, $m) || $m[1] === 'index') {
+        return './';
     }
-    return $next;
+    return $m[1] . ($m[3] ?? '');
 }
 
 function redirect(string $to): never
@@ -301,16 +301,16 @@ function require_page_login(bool $allowEnroll = false): array
     $state = auth_state($u);
     if ($state === 'none') {
         if (users_exist() === false) {
-            redirect('setup.php');
+            redirect('setup');
         }
-        $here = basename($_SERVER['SCRIPT_NAME']) . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '');
-        redirect('login.php?next=' . rawurlencode($here));
+        $here = basename((string)$_SERVER['SCRIPT_NAME'], '.php') . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '');
+        redirect('login?next=' . rawurlencode($here));
     }
     if ($state === 'verify') {
-        redirect('login.php');
+        redirect('login');
     }
     if ($state === 'enroll' && !$allowEnroll) {
-        redirect('account.php');
+        redirect('account');
     }
     return $u;
 }

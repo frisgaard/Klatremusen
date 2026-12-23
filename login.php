@@ -4,7 +4,7 @@ require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/layout.php';
 
 if (!users_exist()) {
-    redirect('setup.php');
+    redirect('setup');
 }
 
 $user = session_user();
@@ -19,7 +19,7 @@ if ($state === 'ok') {
     redirect($next);
 }
 if ($state === 'enroll') {
-    redirect('account.php');
+    redirect('account');
 }
 
 $error = null;
@@ -49,7 +49,7 @@ if ($state === 'none' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 unset($_SESSION['login_next']);
                 redirect($next);
             }
-            redirect($state === 'enroll' ? 'account.php' : 'login.php');
+            redirect($state === 'enroll' ? 'account' : 'login');
         }
         record_failure($ipKey, $emailKey);
         $error = 'Forkert e-mail eller adgangskode.';
@@ -73,7 +73,7 @@ if ($state === 'verify'):
                 <button type="submit" class="btn">Bekræft med backup-kode</button>
             </form>
         </details>
-        <form method="post" action="logout.php" class="center">
+        <form method="post" action="logout" class="center">
             <?= csrf_field() ?>
             <button type="submit" class="link-btn">Annullér og log ud</button>
         </form>
@@ -87,7 +87,7 @@ endif;
 auth_card_start('Log ind');
 form_error($error);
 ?>
-    <form method="post" action="login.php" class="stack">
+    <form method="post" action="login" class="stack">
         <?= csrf_field() ?>
         <label class="field"><span>E-mail</span>
             <input type="email" name="email" value="<?= h($email) ?>" autocomplete="username" required autofocus>

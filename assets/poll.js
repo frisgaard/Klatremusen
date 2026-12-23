@@ -12,7 +12,7 @@ $(function () {
     var TITLE = { 2: 'Ja', 1: 'Hvis nødvendigt', 0: 'Nej' };
 
     function shareUrl() { return location.origin + location.pathname + '?id=' + encodeURIComponent(pollId); }
-    function exportUrl(params) { return 'export.php?id=' + encodeURIComponent(pollId) + params; }
+    function exportUrl(params) { return 'export?id=' + encodeURIComponent(pollId) + params; }
     function base(extra) { return $.extend({ poll_id: pollId }, extra); }
 
     function load() {
@@ -555,7 +555,7 @@ $(function () {
             }
         } else if (act === 'delete') {
             if (confirm('Slet afstemningen permanent? Det kan ikke fortrydes.')) {
-                A.api('delete_poll', base({})).done(function () { location.href = 'index.php'; });
+                A.api('delete_poll', base({})).done(function () { location.href = './'; });
             }
         } else if (act === 'edit') {
             openEditModal();

@@ -4,12 +4,13 @@ declare(strict_types=1);
 /*
  * Installationer (klubber) og kontrolpanel.
  *
- *   https://MAIN_DOMAIN/control/   – det globale kontrolpanel
- *   https://<klub>.MAIN_DOMAIN/    – klubbens egen installation
+ *   https://control.MAIN_DOMAIN/musen/   – det globale kontrolpanel (CONTROL_SUBDOMAIN, APP_PATH)
+ *   https://<klub>.MAIN_DOMAIN/musen/    – klubbens egen installation
  *
- * Forespørgslens værtsnavn afgør, hvilken klub der er tale om. Hver klub har sin egen database og
- * databasebruger (som kun har adgang til den database), og sessioner gælder kun for det
- * værtsnavn, de er oprettet på. En klub kan derfor ikke se eller ændre andre klubbers data.
+ * Forespørgslens værtsnavn afgør, hvilken klub der er tale om. Hver klub har sine egne tabeller
+ * (TABLE_PREFIX . '<siteID>_'), og klubbens forbindelse (KmPDO) kan kun ramme dem. Sessioner
+ * gælder kun for det værtsnavn og den klub, de er oprettet i. En klub kan derfor ikke se eller
+ * ændre andre klubbers data.
  */
 
 /** Subdomæner, der ikke kan bruges til klubber */
@@ -18,7 +19,12 @@ const RESERVED_SLUGS = ['www', 'control', 'admin', 'api', 'mail', 'smtp', 'imap'
 
 function valid_slug(string $slug): bool
 {
-    return (bool)preg_match('/^[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?$/', $slug) && !in_array($slug, RESERVED_SLUGS, true);
+    return (bool)preg_match('/^[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?$/', $slug)
+        && !in_array($slug, RESERVED_SLUGS, true) && $slug !== CONTROL_SUBDOMAIN
+        // "global" er kontrolpanelets tabelpræfiks
+        && !preg_match('/^global(-|$)/', $slug)
+        // MySQL tillader højst 64 tegn i et tabelnavn
+        && strlen(tenant_prefix($slug)) + max(array_map('strlen', TENANT_TABLES)) <= 64;
 }
 
 function main_domain(): string
@@ -31,15 +37,27 @@ function public_base(string $host): string
     return PUBLIC_SCHEME . '://' . $host . (PUBLIC_PORT !== '' ? ':' . PUBLIC_PORT : '');
 }
 
-function control_url(): string
+/** Stien klatremusen ligger under på subdomænerne, fx '/musen' ('' = roden) */
+function app_path(): string
 {
-    return public_base(main_domain()) . '/control';
+    return rtrim(APP_PATH, '/');
 }
 
-/** Klubbens direkte adresse: https://<siteID>.MAIN_DOMAIN (bruges bl.a. til support-links) */
+function control_host(): string
+{
+    return CONTROL_SUBDOMAIN . '.' . main_domain();
+}
+
+/** Kontrolpanelet: https://control.MAIN_DOMAIN/musen */
+function control_url(): string
+{
+    return public_base(control_host()) . app_path();
+}
+
+/** Klubbens direkte adresse: https://<siteID>.MAIN_DOMAIN/musen (bruges bl.a. til support-links) */
 function tenant_url(array $inst): string
 {
-    return public_base($inst['slug'] . '.' . main_domain());
+    return public_base($inst['slug'] . '.' . main_domain()) . app_path();
 }
 
 /** Den adresse klubbens brugere ser: klubbens eget domæne, hvis det er sat, ellers subdomænet */
@@ -75,33 +93,43 @@ function request_origin(): string
     return ($https ? 'https' : 'http') . '://' . $host;
 }
 
-/** .htaccess til klubbens eget domæne: alt sendes via proxy til klubbens subdomæne */
+/**
+ * Stien i browserens adresse: '' når forespørgslen kommer via klubbens eget domæne (proxyen
+ * sender roden af domænet til /musen/), ellers APP_PATH. Bruges til session-cookiens sti.
+ */
+function public_path(): string
+{
+    $inst = current_installation();
+    if ($inst && !empty($inst['custom_domain']) && request_origin() === 'https://' . $inst['custom_domain']) {
+        return '';
+    }
+    return app_path();
+}
+
+/** .htaccess til klubbens eget domæne: alt sendes via proxy til klubbens adresse på MAIN_DOMAIN */
 function proxy_htaccess(array $inst): string
 {
     $tpl = (string)file_get_contents(__DIR__ . '/../proxy/htaccess.dist');
-    $target = $inst['slug'] . '.' . main_domain();
-    return str_replace(['#klubbens-siteID#.' . MAIN_DOMAIN_TEMPLATE, '#klubbens-navn#', '#eget-domæne#'],
-        [$target, $inst['name'], $inst['custom_domain'] ?: 'klubbens-domæne.dk'], $tpl);
+    return str_replace([PROXY_TARGET_TEMPLATE, '#klubbens-navn#', '#eget-domæne#'],
+        [tenant_url($inst), $inst['name'], $inst['custom_domain'] ?: 'klubbens-domæne.dk'], $tpl);
 }
 
-const MAIN_DOMAIN_TEMPLATE = 'klatretech.dk';
+/** Pladsholderen i proxy/htaccess.dist for klubbens adresse */
+const PROXY_TARGET_TEMPLATE = 'https://#klubbens-siteID#.klatretech.dk/musen';
 
-/* ------------------------------------------------------------ kontroldatabasen */
+/* ------------------------------------------------------------ kontrolpanelets tabeller */
 
-function control_db(): PDO
+function control_db(): KmPDO
 {
     static $pdo = null;
     if (!$pdo instanceof PDO) {
-        if (CONTROL_DB_NAME === '' || CONTROL_DB_USER === '') {
-            throw new RuntimeException('Kontroldatabasen er ikke sat op (CONTROL_DB_* i config.local.php).');
-        }
-        $pdo = pdo_mysql(CONTROL_DB_HOST, CONTROL_DB_PORT, CONTROL_DB_NAME, CONTROL_DB_USER, CONTROL_DB_PASS);
+        $pdo = km_connect(control_prefix(), CONTROL_TABLES);
         control_migrate($pdo);
     }
     return $pdo;
 }
 
-/* --------------------------------------------------- kryptering af db-adgangskoder */
+/* ------------------------------------------------- kryptering af hemmeligheder */
 
 function secret_key(): string
 {
@@ -125,7 +153,7 @@ function decrypt_secret(string $enc): string
             substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), secret_key())
         : false;
     if ($plain === false) {
-        throw new RuntimeException('Databaseadgangskoden kunne ikke dekrypteres (er APP_KEY ændret?).');
+        throw new RuntimeException('En gemt hemmelighed kunne ikke dekrypteres (er APP_KEY ændret?).');
     }
     return $plain;
 }
@@ -166,9 +194,10 @@ function cache_gen(): int
     return (int)($GLOBALS['KM_CACHE_GEN'] ?? 0);
 }
 
-function tenant_pdo(array $inst): PDO
+/** Forbindelse, der kun kan ramme klubbens egne tabeller */
+function tenant_pdo(array $inst): KmPDO
 {
-    return pdo_mysql($inst['db_host'], (int)$inst['db_port'], $inst['db_name'], $inst['db_user'], decrypt_secret($inst['db_pass_enc']));
+    return km_connect(tenant_prefix($inst['slug']), TENANT_TABLES);
 }
 
 /** Klubbens database */
@@ -196,7 +225,7 @@ function club_name(): string
 
 /**
  * Find ud af, hvad forespørgslen gælder ud fra værtsnavnet:
- *   ['control']             – hoveddomænet (kontrolpanelet)
+ *   ['control']             – control.MAIN_DOMAIN (kontrolpanelet)
  *   ['tenant', installation] – en klub
  *   ['unknown'] / ['suspended', installation]
  */
@@ -204,7 +233,7 @@ function resolve_host(string $host): array
 {
     $host = strtolower(preg_replace('/:\d+$/', '', $host) ?? '');
     $main = main_domain();
-    if ($host === $main || $host === 'www.' . $main) {
+    if ($host === control_host()) {
         return ['control'];
     }
     // Klubbens eget domæne, hvis proxyen bevarer værtsnavnet (ProxyPreserveHost On)
@@ -239,17 +268,20 @@ function plain_error_page(int $code, string $title, string $text): never
 
 /* ------------------------------------------------------- oprettelse af installationer */
 
-function db_ident(string $s): string
+/** Findes der allerede tabeller med klubbens præfiks? */
+function tenant_tables_exist(string $slug): array
 {
-    return '`' . str_replace('`', '', $s) . '`';
+    $names = array_map(fn($t) => tenant_prefix($slug) . $t, TENANT_TABLES);
+    $st = control_db()->prepare('SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
+        . implode(',', array_fill(0, count($names), '?')) . ')');
+    $st->execute($names);
+    return $st->fetchAll(PDO::FETCH_COLUMN);
 }
 
 /**
- * Opret en ny installation: database, databasebruger (kun adgang til egen database), skema og
- * standardkurser. Med $manual bruges en database og bruger, som er oprettet på forhånd
- * (['db_name', 'db_user', 'db_pass']) – fx på et webhotel, hvor man ikke selv kan oprette brugere.
+ * Opret en ny installation: klubbens tabeller (med præfikset klatremusen_<siteID>_) og standardkurserne.
  */
-function provision_installation(string $slug, string $name, string $adminEmail, ?array $manual, ?int $createdBy, bool $seed = true): array
+function provision_installation(string $slug, string $name, string $adminEmail, ?int $createdBy, bool $seed = true): array
 {
     if (!valid_slug($slug)) {
         throw new ApiError('Subdomænet må kun indeholde små bogstaver, tal og bindestreg (højst 24 tegn) og må ikke være et reserveret navn.', 422);
@@ -257,69 +289,36 @@ function provision_installation(string $slug, string $name, string $adminEmail, 
     if (find_installation_by_slug($slug)) {
         throw new ApiError('Subdomænet er allerede i brug.', 409);
     }
-    $created = false;
-    if ($manual) {
-        $dbName = $manual['db_name'];
-        $dbUser = $manual['db_user'];
-        $dbPass = $manual['db_pass'];
-    } else {
-        if (PROVISION_DB_USER === '') {
-            throw new ApiError('Der er ingen databasebruger til at oprette databaser (PROVISION_DB_USER). Angiv en eksisterende database og bruger.', 422);
-        }
-        $dbName = TENANT_DB_PREFIX . str_replace('-', '_', $slug);
-        $dbUser = $dbName;
-        $dbPass = bin2hex(random_bytes(20));
-        $prov = pdo_mysql(TENANT_DB_HOST, TENANT_DB_PORT, null, PROVISION_DB_USER, PROVISION_DB_PASS);
-        if ($prov->query('SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ' . $prov->quote($dbName))->fetchColumn()) {
-            throw new ApiError("Databasen $dbName findes allerede.", 409);
-        }
-        $account = $prov->quote($dbUser) . '@' . $prov->quote(TENANT_DB_USER_HOST);
-        $prov->exec('CREATE DATABASE ' . db_ident($dbName) . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-        try {
-            $prov->exec("CREATE USER $account IDENTIFIED BY " . $prov->quote($dbPass));
-            $prov->exec('GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES ON '
-                . db_ident($dbName) . ".* TO $account");
-        } catch (Throwable $e) {
-            $prov->exec('DROP DATABASE IF EXISTS ' . db_ident($dbName));
-            throw $e;
-        }
-        $created = true;
+    if (tenant_tables_exist($slug)) {
+        throw new ApiError('Der findes allerede tabeller med præfikset ' . tenant_prefix($slug) . ' i databasen.', 409);
     }
-    $inst = [
-        'slug' => $slug, 'name' => $name, 'admin_email' => $adminEmail, 'status' => 'active',
-        'db_host' => TENANT_DB_HOST, 'db_port' => TENANT_DB_PORT, 'db_name' => $dbName, 'db_user' => $dbUser,
-        'db_pass_enc' => encrypt_secret($dbPass), 'provisioned' => $created ? 1 : 0,
-    ];
     try {
-        $pdo = tenant_pdo($inst);
-        if ($manual && $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()")->fetchColumn() > 0) {
-            throw new ApiError('Databasen er ikke tom.', 422);
-        }
+        $pdo = tenant_pdo(['slug' => $slug]);
         tenant_migrate($pdo);
         if ($seed) {
             tenant_seed($pdo);
         }
-        control_db()->prepare('INSERT INTO installations (slug, name, admin_email, status, db_host, db_port, db_name, db_user, db_pass_enc,
-                               provisioned, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$slug, $name, $adminEmail, 'active', $inst['db_host'], $inst['db_port'], $dbName, $dbUser,
-                       $inst['db_pass_enc'], $inst['provisioned'], $createdBy, now()]);
+        control_db()->prepare('INSERT INTO installations (slug, name, admin_email, status, created_by, created_at) VALUES (?,?,?,?,?,?)')
+            ->execute([$slug, $name, $adminEmail, 'active', $createdBy, now()]);
     } catch (Throwable $e) {
-        if ($created) {
-            drop_tenant_database($dbName, $dbUser);
-        }
-        if ($e instanceof PDOException && $manual) {
-            throw new ApiError('Kunne ikke bruge databasen: ' . $e->getMessage(), 422);
-        }
+        drop_tenant_tables($slug);
         throw $e;
     }
     return find_installation_by_slug($slug);
 }
 
-function drop_tenant_database(string $dbName, string $dbUser): void
+/** Slet alle klubbens tabeller (kun tabellerne med præfikset for præcis denne klub) */
+function drop_tenant_tables(string $slug): void
 {
-    $prov = pdo_mysql(TENANT_DB_HOST, TENANT_DB_PORT, null, PROVISION_DB_USER, PROVISION_DB_PASS);
-    $prov->exec('DROP DATABASE IF EXISTS ' . db_ident($dbName));
-    $prov->exec('DROP USER IF EXISTS ' . $prov->quote($dbUser) . '@' . $prov->quote(TENANT_DB_USER_HOST));
+    $pdo = control_db();
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    try {
+        foreach (TENANT_TABLES as $t) {
+            $pdo->exec('DROP TABLE IF EXISTS `' . tenant_prefix($slug) . $t . '`');
+        }
+    } finally {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    }
 }
 
 /** Invitation til klubbens (første) administrator. Returnerer linket. */
@@ -334,7 +333,7 @@ function invite_installation_admin(array $inst, string $email, string $name = ''
             throw new ApiError('Der findes allerede en bruger med den e-mail i klubben.', 409);
         }
         $raw = create_user_token('invite', $email, $name, 'admin', null, null);
-        $link = tenant_public_url($inst) . '/accept.php?token=' . $raw;
+        $link = tenant_public_url($inst) . '/accept?token=' . $raw;
         send_mail($email, 'Din klatremusen-installation: ' . $inst['name'],
             "Hej" . ($name !== '' ? " $name" : '') . "\n\nDer er oprettet en klatremusen-installation til {$inst['name']}:\n"
             . tenant_public_url($inst) . "\n\nDu er inviteret som administrator. Opret din konto her (linket virker i 7 dage):\n$link\n");

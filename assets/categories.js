@@ -63,7 +63,7 @@ $(function () {
             ? '<select name="level_id"><option value="">Intet krav – alle kan se kurset</option>' + data.levels.map(function (l) {
                 return '<option value="' + l.id + '">' + new Array(l.depth + 1).join('\u00a0\u00a0\u00a0\u00a0') + (l.depth ? '↳ ' : '') + esc(l.name) + '</option>';
             }).join('') + '</select>'
-            : '<p class="muted small">Der er ingen instruktørniveauer endnu – opret dem under <a href="levels.php">Niveauer</a>.</p>';
+            : '<p class="muted small">Der er ingen instruktørniveauer endnu – opret dem under <a href="levels">Niveauer</a>.</p>';
         var several = c && c.level_ids.length > 1
             ? '<div class="alert">Kurset kræver i dag flere niveauer: <strong>' + c.level_ids.map(function (id) { return esc(levelName(id)); }).join(', ') +
               '</strong>. Et kursus kan nu kun kræve ét. Vælg det rigtige – de andre fjernes, når du gemmer.</div>' : '';

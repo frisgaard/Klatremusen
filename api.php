@@ -1310,7 +1310,7 @@ function action_assign_cancel(array $in, array $user): array
                 . ($reason !== '' ? "\n\nBegrundelse: $reason" : '')
                 . ($offered ? "\n\nVagten er tilbudt $notified andre. Tager en af dem vagten, er afbuddet godkendt."
                     : "\n\nDer er under " . CANCEL_NOTICE_DAYS . ' dage til vagten, så afbuddet skal godkendes af en administrator eller koordinator.')
-                . "\n\nAfstemningen: " . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
+                . "\n\nAfstemningen: " . app_url() . '/poll?id=' . rawurlencode($poll['id']) . "\n");
         }
     }
     return ['offered' => $offered, 'notified' => $notified, 'sessions' => count($rows)];
@@ -1405,7 +1405,7 @@ function action_cancel_decide(array $in, array $user): array
     send_mail($c['email'], ($approve ? 'Afbud godkendt: ' : 'Afbud afvist: ') . $poll['title'],
         "Hej {$c['user_name']}\n\nDit afbud til " . (count($group) > 1 ? 'hele kurset (' . count($group) . ' gange)' : 'vagten ' . option_label($c, $poll['type'])) . ' i "' . $poll['title'] . '" er '
         . ($approve ? 'godkendt. Du er ikke længere tildelt vagten.' : 'afvist. Du er stadig tildelt vagten.')
-        . "\n\n" . app_url() . '/poll.php?id=' . rawurlencode($poll['id']) . "\n");
+        . "\n\n" . app_url() . '/poll?id=' . rawurlencode($poll['id']) . "\n");
     return [];
 }
 
@@ -1644,7 +1644,7 @@ function action_mfa_verify_code(array $in, array $user): array
 
 function invite_link(string $raw): string
 {
-    return app_url() . '/accept.php?token=' . $raw;
+    return app_url() . '/accept?token=' . $raw;
 }
 
 function mail_invite(string $email, string $name, string $role, string $link, array $by): bool
@@ -1770,7 +1770,7 @@ function action_user_delete(array $in, array $user): array
 function action_user_reset_password(array $in, array $user): array
 {
     $target = find_user((int)($in['user_id'] ?? 0));
-    $link = app_url() . '/accept.php?token=' . create_user_token('reset', $target['email'], $target['name'], null, (int)$target['id'], (int)$user['id']);
+    $link = app_url() . '/accept?token=' . create_user_token('reset', $target['email'], $target['name'], null, (int)$target['id'], (int)$user['id']);
     $mailed = send_mail($target['email'], 'Nulstil din adgangskode til ' . APP_NAME,
         "Hej {$target['name']}\n\nDu kan vælge en ny adgangskode her (linket virker i 24 timer):\n$link\n\n"
         . "Har du ikke bedt om dette, kan du se bort fra mailen.\n");

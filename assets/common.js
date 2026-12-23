@@ -3,7 +3,7 @@ window.klatremusen = (function ($) {
     'use strict';
 
     var csrf = $('meta[name="csrf-token"]').attr('content');
-    var API = $('meta[name="api-url"]').attr('content') || 'api.php';   // fx support.php?api=1
+    var API = $('meta[name="api-url"]').attr('content') || 'api';   // fx support?api=1
     var DAYS = ['søn.', 'man.', 'tirs.', 'ons.', 'tors.', 'fre.', 'lør.'];
     var DAYS_LONG = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
     var MONTHS = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'];
@@ -125,7 +125,8 @@ window.klatremusen = (function ($) {
         $(document).on('keydown.modal', function (e) { if (e.key === 'Escape') close(); });
         function close() { $m.remove(); $(document).off('keydown.modal'); }
         $m.close = close;
-        setTimeout(function () { $m.find('input, textarea, select').first().trigger('focus'); }, 30);
+        // Fokus på første felt – men ikke hvis brugeren allerede er gået i gang i et andet felt
+        setTimeout(function () { if (!$m[0].contains(document.activeElement)) $m.find('input, textarea, select').first().trigger('focus'); }, 30);
         return $m;
     }
 

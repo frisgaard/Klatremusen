@@ -43,7 +43,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     setting_set($k . '_enc', encrypt_secret($v));
                 }
             }
-            redirect('settings.php?saved=1');
+            redirect('settings?saved=1');
         }
     } elseif ($action === 'test') {
         [$ok, $txt] = facebook_test();
@@ -68,7 +68,7 @@ page_header('Indstillinger');
     <h1>Indstillinger for <?= h(club_name()) ?></h1>
     <?php if (isset($_GET['saved'])): ?><div class="alert alert-ok">Indstillingerne er gemt.</div><?php endif; ?>
     <?php if ($msg): ?><div class="alert alert-<?= $msg[0] === 'ok' ? 'ok' : 'error' ?>" role="alert"><?= h($msg[1]) ?></div><?php endif; ?>
-    <form method="post" action="settings.php" class="stack" id="settings-form">
+    <form method="post" action="settings" class="stack" id="settings-form">
         <?= csrf_field() ?><input type="hidden" name="action" value="save">
         <fieldset class="field"><legend>Bemandingstjek</legend>
             <p class="muted small">Mangler et kursus instruktører det valgte antal dage før, efterlyses hjælpere på Facebook (hvis kurset tillader hjælpere, og der er mindst én instruktør, der ikke er føl). Ellers får administratorer og koordinatorer en advarsel på mail.</p>
@@ -107,9 +107,9 @@ page_header('Indstillinger');
     </form>
 
     <div class="fb-tools">
-        <form method="post" action="settings.php" class="inline-form"><?= csrf_field() ?><input type="hidden" name="action" value="test">
+        <form method="post" action="settings" class="inline-form"><?= csrf_field() ?><input type="hidden" name="action" value="test">
             <button type="submit" class="btn fb-test">Test forbindelsen til Facebook</button></form>
-        <form method="post" action="settings.php" class="stack fb-exchange"><?= csrf_field() ?><input type="hidden" name="action" value="exchange">
+        <form method="post" action="settings" class="stack fb-exchange"><?= csrf_field() ?><input type="hidden" name="action" value="exchange">
             <h3>Lav et sidetoken, der ikke udløber</h3>
             <ol class="small muted">
                 <li>Gem side-id, app-id og app-hemmelighed ovenfor.</li>
@@ -124,7 +124,7 @@ page_header('Indstillinger');
 <section class="card">
     <h2>Support</h2>
     <p class="muted">Se hvornår klatremusens support har haft adgang til klubben, og afbryd en aktiv support-session.</p>
-    <a class="btn" href="support.php">Support-adgang</a>
+    <a class="btn" href="support">Support-adgang</a>
 </section>
 <?php
 page_footer();

@@ -4,7 +4,7 @@ $(function () {
     var A = window.klatremusen;
     var $box = $('#mfa');
     if (!$box.length) return;
-    var next = $box.data('next') || 'index.php';
+    var next = $box.data('next') || './';
     var $status = $('#key-status');
 
     function done() { location.href = next; }

@@ -184,7 +184,7 @@ function ga_create_invite(string $email, string $name, ?int $createdBy): string
     control_db()->prepare('DELETE FROM global_admin_invites WHERE email = ? AND used_at IS NULL')->execute([$email]);
     control_db()->prepare('INSERT INTO global_admin_invites (token_hash, email, name, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)')
         ->execute([hash('sha256', $raw), $email, $name, $createdBy, now(), (new DateTimeImmutable('+2 days'))->format('Y-m-d H:i:s')]);
-    $link = control_url() . '/accept.php?token=' . $raw;
+    $link = control_url() . '/accept?token=' . $raw;
     send_mail($email, 'Invitation: global administrator i klatremusen',
         "Hej" . ($name !== '' ? " $name" : '') . "\n\nDu er inviteret som global administrator i klatremusens kontrolpanel.\n"
         . "Opret din konto og din passkey her (linket virker i 2 dage):\n$link\n");
@@ -213,7 +213,7 @@ function control_header(string $title, ?array $admin = null): void
     <meta name="robots" content="noindex, nofollow">
     <meta name="csrf-token" content="<?= h(csrf_token()) ?>">
     <title><?= h($title) ?> · <?= h(APP_NAME) ?> kontrolpanel</title>
-    <link rel="stylesheet" href="../assets/style.css?v=20">
+    <link rel="stylesheet" href="assets/style.css?v=21">
 </head>
 <body class="page-control">
 <header class="topbar">
@@ -221,7 +221,7 @@ function control_header(string $title, ?array $admin = null): void
         <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✓</span> <?= h(APP_NAME) ?> <span class="muted small">kontrolpanel</span></a>
         <?php if ($admin): ?>
         <nav class="nav">
-            <form method="post" action="logout.php" class="nav-logout">
+            <form method="post" action="logout" class="nav-logout">
                 <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
                 <span class="nav-user" title="<?= h($admin['email']) ?>"><?= h($admin['name']) ?></span>
                 <button type="submit" class="btn btn-small btn-ghost">Log ud</button>
@@ -239,9 +239,9 @@ function control_footer(array $scripts = []): void
     ?>
 </main>
 <footer class="footer wrap"><?= h(APP_NAME) ?> · globalt kontrolpanel</footer>
-<script src="../assets/vendor/jquery.min.js"></script>
-<script src="../assets/common.js?v=20"></script>
-<?php foreach ($scripts as $s): ?><script src="../assets/<?= h($s) ?>?v=20"></script><?php endforeach; ?>
+<script src="assets/vendor/jquery.min.js"></script>
+<script src="assets/common.js?v=21"></script>
+<?php foreach ($scripts as $s): ?><script src="assets/<?= h($s) ?>?v=21"></script><?php endforeach; ?>
 </body>
 </html>
 <?php

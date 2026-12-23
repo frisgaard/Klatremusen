@@ -4,17 +4,76 @@ declare(strict_types=1);
 /*
  * MySQL/MariaDB: forbindelser og skemaer.
  *
- * Hver klub (installation) har sin egen database og sin egen databasebruger, der kun har adgang
- * til den database. Kontrolpanelet har en separat database med installationer, globale
- * administratorer og support-adgange.
+ * Alt ligger i én database. Hver klub har sine egne tabeller med præfikset
+ * TABLE_PREFIX . '<siteID>_', og kontrolpanelet har TABLE_PREFIX . 'global_'.
+ * Koden skriver tabelnavnene uden præfiks (fx "SELECT * FROM users"); KmPDO sætter klubbens
+ * præfiks på, så en forbindelse til én klub aldrig kan ramme en anden klubs tabeller.
  *
  * Kræver MySQL 8 eller MariaDB 10.5+ (rekursive forespørgsler og CHECK).
  */
 
-function pdo_mysql(string $host, int $port, ?string $dbname, string $user, string $pass): PDO
+/** Klubbens tabeller (uden præfiks) */
+const TENANT_TABLES = ['schema_version', 'settings', 'users', 'user_tokens', 'webauthn_credentials', 'backup_codes', 'auth_failures',
+    'instructor_levels', 'user_levels', 'categories', 'category_levels', 'schedules', 'polls', 'options', 'participants',
+    'votes', 'comments', 'assignments', 'assignment_cancellations', 'staffing_alerts'];
+
+/** Kontrolpanelets tabeller (uden præfiks) */
+const CONTROL_TABLES = ['schema_version', 'global_admins', 'global_admin_keys', 'global_admin_invites', 'installations',
+    'support_grants', 'support_log', 'control_failures'];
+
+/**
+ * PDO-forbindelse, der sætter et præfiks på de kendte tabelnavne i al SQL.
+ * Tekst i anførselstegn, `citerede` navne og kolonnealiasser ("AS users") røres ikke.
+ */
+class KmPDO extends PDO
 {
-    $dsn = 'mysql:host=' . $host . ';port=' . $port . ($dbname !== null ? ';dbname=' . $dbname : '') . ';charset=utf8mb4';
-    $pdo = new PDO($dsn, $user, $pass, [
+    private string $pattern;
+    private array $cache = [];
+
+    public function __construct(string $dsn, string $user, string $pass, array $options, public readonly string $tablePrefix, array $tables)
+    {
+        parent::__construct($dsn, $user, $pass, $options);
+        usort($tables, fn($a, $b) => strlen($b) <=> strlen($a));
+        $names = implode('|', array_map(fn($t) => preg_quote($t, '/'), $tables));
+        $this->pattern = '/(\'(?:[^\'\\\\]|\\\\.)*\')|("(?:[^"\\\\]|\\\\.)*")|(`[^`]*`)|(\bAS\s+\w+)|(?<![\w.$])(' . $names . ')(?![\w$])/i';
+    }
+
+    /** Tabelnavn med præfiks, citeret */
+    public function table(string $name): string
+    {
+        return '`' . $this->tablePrefix . $name . '`';
+    }
+
+    public function sql(string $sql): string
+    {
+        return $this->cache[$sql] ??= preg_replace_callback($this->pattern,
+            fn($m) => isset($m[5]) && $m[5] !== '' ? $this->table(strtolower($m[5])) : $m[0], $sql);
+    }
+
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        return parent::prepare($this->sql($query), $options);
+    }
+
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+    {
+        return $fetchMode === null ? parent::query($this->sql($query)) : parent::query($this->sql($query), $fetchMode, ...$fetchModeArgs);
+    }
+
+    public function exec(string $statement): int|false
+    {
+        return parent::exec($this->sql($statement));
+    }
+}
+
+/** Ny forbindelse til databasen med et bestemt tabelpræfiks */
+function km_connect(string $prefix, array $tables): KmPDO
+{
+    if (DB_NAME === '' || DB_USER === '') {
+        throw new RuntimeException('Databasen er ikke sat op: sæt DB_NAME, DB_USER og DB_PASS i config.local.php.');
+    }
+    $dsn = 'mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME . ';charset=utf8mb4';
+    $pdo = new KmPDO($dsn, DB_USER, DB_PASS, [
         PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         // Rigtige prepared statements: tal kommer tilbage som tal (som i den tidligere SQLite-udgave)
@@ -22,10 +81,21 @@ function pdo_mysql(string $host, int $port, ?string $dbname, string $user, strin
         PDO::ATTR_STRINGIFY_FETCHES  => false,
         // rowCount() tæller fundne rækker (som SQLite), ikke kun dem der faktisk blev ændret
         PDO::MYSQL_ATTR_FOUND_ROWS   => true,
-    ]);
+    ], $prefix, $tables);
     $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
     $pdo->exec("SET time_zone = '+00:00'");
     return $pdo;
+}
+
+function control_prefix(): string
+{
+    return TABLE_PREFIX . 'global_';
+}
+
+/** Tabelpræfiks for en klub: klatremusen_<siteID>_ (bindestreg bliver til understreg) */
+function tenant_prefix(string $slug): string
+{
+    return TABLE_PREFIX . str_replace('-', '_', $slug) . '_';
 }
 
 /** Kør et skema/en migration, der består af flere SQL-sætninger adskilt af ";" på egen linje-ende */
@@ -373,12 +443,7 @@ function control_migrate(PDO $pdo): void
                 name        VARCHAR(100) NOT NULL,
                 admin_email VARCHAR(254) NOT NULL,
                 status      VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
-                db_host     VARCHAR(255) NOT NULL,
-                db_port     INT NOT NULL DEFAULT 3306,
-                db_name     VARCHAR(64) NOT NULL,
-                db_user     VARCHAR(80) NOT NULL,
-                db_pass_enc TEXT NOT NULL,
-                provisioned TINYINT NOT NULL DEFAULT 0,
+                custom_domain VARCHAR(253) NULL UNIQUE,
                 created_by  INT NULL,
                 created_at  VARCHAR(19) NOT NULL,
                 FOREIGN KEY (created_by) REFERENCES global_admins(id) ON DELETE SET NULL
@@ -422,10 +487,5 @@ function control_migrate(PDO $pdo): void
             ) $t
         SQL);
         set_schema_version($pdo, 1);
-    }
-    if ($v < 2) {
-        // Klubbens eget domæne (fx booking.klatreklubben.dk), der via en proxy viser klubbens subdomæne
-        run_sql_script($pdo, 'ALTER TABLE installations ADD COLUMN custom_domain VARCHAR(253) NULL UNIQUE');
-        set_schema_version($pdo, 2);
     }
 }

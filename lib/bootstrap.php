@@ -41,11 +41,12 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     // Cookien gælder kun det værtsnavn, den er sat på (intet Domain), så en klubs session
-    // sendes aldrig til en anden klub eller til kontrolpanelet
+    // sendes aldrig til en anden klub eller til kontrolpanelet – og kun stien /musen/, så andre
+    // systemer på samme subdomæne ikke får den (bag klubbens eget domæne er stien roden)
     session_name(KM_CONTEXT === 'control' ? 'km_control' : 'km_sid');
     session_set_cookie_params([
         'lifetime' => 0,
-        'path'     => '/',
+        'path'     => public_path() . '/',
         'httponly' => true,
         'secure'   => $https,
         'samesite' => 'Lax',
@@ -268,7 +269,7 @@ require_once __DIR__ . '/support.php';
 if (PHP_SAPI !== 'cli' && !defined('KM_CONTROL_PAGE') && !empty($_SESSION['support'])
     && in_array(basename((string)($_SERVER['SCRIPT_NAME'] ?? '')), ['login.php', 'setup.php', 'accept.php', 'account.php'], true)
     && support_session()) {
-    header('Location: index.php');
+    header('Location: ./');
     exit;
 }
 

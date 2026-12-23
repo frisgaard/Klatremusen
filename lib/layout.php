@@ -8,7 +8,8 @@ function page_header(string $title, string $bodyClass = ''): void
     $state = auth_state($u);
     $here = basename($_SERVER['SCRIPT_NAME'] ?? '');
     $nav = function (string $href, string $label) use ($here): string {
-        return '<a class="nav-link' . ($here === $href ? ' active' : '') . '" href="' . h($href) . '">' . h($label) . '</a>';
+        $page = ($href === './' ? 'index' : $href) . '.php';
+        return '<a class="nav-link' . ($here === $page ? ' active' : '') . '" href="' . h($href) . '">' . h($label) . '</a>';
     };
     ?><!DOCTYPE html>
 <html lang="da">
@@ -20,7 +21,7 @@ function page_header(string $title, string $bodyClass = ''): void
     <?php if (!empty($GLOBALS['KM_API_URL'])): ?><meta name="api-url" content="<?= h($GLOBALS['KM_API_URL']) ?>"><?php endif; ?>
     <title><?= h($full) ?></title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232563eb'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
-    <link rel="stylesheet" href="assets/style.css?v=20">
+    <link rel="stylesheet" href="assets/style.css?v=21">
 </head>
 <body class="<?= h($bodyClass) ?>">
 <header class="topbar">
@@ -29,13 +30,13 @@ function page_header(string $title, string $bodyClass = ''): void
         <?php if ($u): ?>
         <nav class="nav">
             <?php if ($state === 'ok'): ?>
-                <?= $nav('index.php', 'Afstemninger') ?>
-                <?php if (can_create_polls($u)): ?><?= $nav('new.php', '+ Ny afstemning') ?><?php endif; ?>
-                <?php if (is_staff($u)): ?><?= $nav('schedules.php', 'Vagtplaner') ?><?= $nav('categories.php', 'Kurser') ?><?= $nav('levels.php', 'Niveauer') ?><?php endif; ?>
-                <?php if (is_site_admin($u)): ?><?= $nav('users.php', 'Brugere') ?><?= $nav('settings.php', 'Indstillinger') ?><?php endif; ?>
-                <?php if (!is_support($u)): ?><?= $nav('account.php', 'Min konto') ?><?php endif; ?>
+                <?= $nav('./', 'Afstemninger') ?>
+                <?php if (can_create_polls($u)): ?><?= $nav('new', '+ Ny afstemning') ?><?php endif; ?>
+                <?php if (is_staff($u)): ?><?= $nav('schedules', 'Vagtplaner') ?><?= $nav('categories', 'Kurser') ?><?= $nav('levels', 'Niveauer') ?><?php endif; ?>
+                <?php if (is_site_admin($u)): ?><?= $nav('users', 'Brugere') ?><?= $nav('settings', 'Indstillinger') ?><?php endif; ?>
+                <?php if (!is_support($u)): ?><?= $nav('account', 'Min konto') ?><?php endif; ?>
             <?php endif; ?>
-            <form method="post" action="logout.php" class="nav-logout">
+            <form method="post" action="logout" class="nav-logout">
                 <?= csrf_field() ?>
                 <span class="nav-user" title="<?= h($u['email']) ?>"><?= h($u['name']) ?></span>
                 <button type="submit" class="btn btn-small btn-ghost"><?= is_support($u) ? 'Afslut support' : 'Log ud' ?></button>
@@ -48,7 +49,7 @@ function page_header(string $title, string $bodyClass = ''): void
 <div class="support-banner<?= (int)$g['write_approved'] === 1 ? ' is-write' : '' ?>"><div class="wrap">
     🛟 <strong>Support-session</strong> – <?= (int)$g['write_approved'] === 1 ? 'skriveadgang godkendt' : 'kun læseadgang' ?>
     · slutter kl. <?= h(substr($g['session_expires_at'], 11, 5)) ?>
-    · <a href="support.php">Support-adgang</a>
+    · <a href="support">Support-adgang</a>
 </div></div>
 <?php endif; ?>
 <main class="wrap">
@@ -63,9 +64,9 @@ function page_footer(array $scripts = []): void
     <?= h(club_name()) ?> · <?= h(APP_NAME) ?> · find det tidspunkt der passer alle
 </footer>
 <script src="assets/vendor/jquery.min.js"></script>
-<script src="assets/common.js?v=20"></script>
+<script src="assets/common.js?v=21"></script>
 <?php foreach ($scripts as $s): ?>
-<script src="assets/<?= h($s) ?>?v=20"></script>
+<script src="assets/<?= h($s) ?>?v=21"></script>
 <?php endforeach; ?>
 </body>
 </html>

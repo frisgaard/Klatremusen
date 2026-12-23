@@ -58,7 +58,7 @@ function poll_table(array $polls, bool $showOwner): void
         . '<th>Status</th><th class="num">Svar</th><th>Svarfrist</th><th>Tildeles</th></tr></thead><tbody>';
     foreach ($polls as $p) {
         $sub = array_filter([POLL_KINDS[$p['kind'] ?? ''] ?? '', category_label($p['category_id'] ?? null)]);
-        echo '<tr><td><a href="poll.php?id=' . h($p['id']) . '">' . h($p['title']) . '</a>'
+        echo '<tr><td><a href="poll?id=' . h($p['id']) . '">' . h($p['title']) . '</a>'
             . ($sub ? '<div class="muted small">' . h(implode(' · ', $sub)) . '</div>' : '') . '</td>'
             . ($showOwner ? '<td>' . h($p['owner_name'] ?? '–') . '</td>' : '')
             . '<td>' . poll_status($p) . '</td><td class="num">' . (int)$p['answers'] . '</td>'
@@ -73,7 +73,7 @@ page_header(APP_NAME, 'page-home');
 <section class="hero hero-left">
     <h1>Hej <?= h($user['name']) ?></h1>
     <?php if (can_create_polls($user)): ?>
-        <a class="btn btn-primary btn-large" href="new.php">+ Opret ny afstemning</a>
+        <a class="btn btn-primary btn-large" href="new">+ Opret ny afstemning</a>
     <?php else: ?>
         <p>Når en arrangør sender dig et link til en afstemning, kan du stemme her – du er allerede logget ind.</p>
     <?php endif; ?>
@@ -95,9 +95,9 @@ page_header(APP_NAME, 'page-home');
     <div class="table-scroll"><table class="list takeover-table"><thead><tr><th>Vagt</th><th>Afstemning</th><th>Meldt fra</th><th></th></tr></thead><tbody>
     <?php foreach ($takeovers as $c): ?>
         <tr><td><?= h(option_label($c, $c['type'])) ?><?= $c['sessions'] > 1 ? ' <span class="badge">hele kurset · ' . (int)$c['sessions'] . ' gange</span>' : '' ?></td>
-            <td><a href="poll.php?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
+            <td><a href="poll?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
             <td><?= h($c['user_name']) ?><?= (int)$c['as_trainee'] ? ' <span class="badge badge-trainee">føl-plads</span>' : '' ?></td>
-            <td><a class="btn btn-tiny btn-primary" href="poll.php?id=<?= h($c['poll_id']) ?>">Se vagten</a></td></tr>
+            <td><a class="btn btn-tiny btn-primary" href="poll?id=<?= h($c['poll_id']) ?>">Se vagten</a></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
 </section>
@@ -110,7 +110,7 @@ page_header(APP_NAME, 'page-home');
     <div class="table-scroll"><table class="list pending-table"><thead><tr><th>Vagt</th><th>Afstemning</th><th>Hvem</th><th>Begrundelse</th><th>Sendt</th></tr></thead><tbody>
     <?php foreach ($pending as $c): ?>
         <tr><td><?= h($c['date'] . ($c['start_time'] ? ' ' . $c['start_time'] . ($c['end_time'] ? '–' . $c['end_time'] : '') : '')) ?><?= $c['group'] > 1 ? ' <span class="badge">hele kurset · ' . (int)$c['group'] . ' gange</span>' : '' ?></td>
-            <td><a href="poll.php?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
+            <td><a href="poll?id=<?= h($c['poll_id']) ?>"><?= h($c['title']) ?></a></td>
             <td><?= h($c['name']) ?><?= (int)$c['offered'] ? ' <span class="badge badge-pending">tilbudt andre</span>' : '' ?></td><td><?= h($c['reason'] ?: '–') ?></td>
             <td class="muted small"><?= h(substr($c['created_at'], 0, 16)) ?></td></tr>
     <?php endforeach; ?>

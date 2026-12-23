@@ -127,7 +127,7 @@ $(function () {
             });
         } else if (act === 'levels') {
             if (!data.levels.length) {
-                A.modal('Instruktørniveauer', '<p>Der er ingen instruktørniveauer endnu. Opret dem under <a href="levels.php">Niveauer</a>.</p>');
+                A.modal('Instruktørniveauer', '<p>Der er ingen instruktørniveauer endnu. Opret dem under <a href="levels">Niveauer</a>.</p>');
                 return;
             }
             var $lm = A.modal('Instruktørniveauer for ' + u.name, '<form class="stack"><div class="checks">' +

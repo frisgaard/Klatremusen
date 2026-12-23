@@ -10,4 +10,4 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
     logout_user();
 }
-redirect('login.php');
+redirect('login');

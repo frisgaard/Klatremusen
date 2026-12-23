@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $upd->execute([now(), $inv['id']]);
         if ($upd->rowCount() !== 1) {
             $db->rollBack();
-            redirect('login.php');
+            redirect('login');
         }
         $db->prepare('INSERT INTO global_admins (email, name, password_hash, created_at) VALUES (?,?,?,?)')
            ->execute([$inv['email'], $name, hash_password($password), now()]);

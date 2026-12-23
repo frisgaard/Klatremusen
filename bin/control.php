@@ -73,7 +73,7 @@ try {
 
         case 'list':
             foreach (control_db()->query('SELECT * FROM installations ORDER BY slug') as $i) {
-                out(sprintf('%-20s %-10s %-30s %s%s', $i['slug'], $i['status'], $i['name'], tenant_url($i),
+                out(sprintf('%-20s %-10s %-30s %-28s %s%s', $i['slug'], $i['status'], $i['name'], tenant_prefix($i['slug']) . '*', tenant_url($i),
                     $i['custom_domain'] ? ' (' . tenant_public_url($i) . ')' : ''));
             }
             break;
@@ -83,7 +83,7 @@ try {
                 fail('brug: create-installation <subdomæne> "<klubnavn>" <admin-email> [--domain=...]');
             }
             $d = cli_domain($opts);
-            $inst = set_domain(provision_installation(mb_strtolower($a1), $a2, mb_strtolower($a3), null, null), $d);
+            $inst = set_domain(provision_installation(mb_strtolower($a1), $a2, mb_strtolower($a3), null), $d);
             out('Oprettet: ' . tenant_public_url($inst));
             out('Invitation til administratoren: ' . invite_installation_admin($inst, mb_strtolower($a3)));
             break;
@@ -100,7 +100,7 @@ try {
             $lite = new PDO('sqlite:' . $copy, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
             legacy_migrate($lite);
             $admin = $lite->query("SELECT email FROM users WHERE role = 'admin' ORDER BY id LIMIT 1")->fetchColumn() ?: '';
-            $inst = set_domain(provision_installation(mb_strtolower($a1), $a2, (string)$admin, null, null, false), $d);
+            $inst = set_domain(provision_installation(mb_strtolower($a1), $a2, (string)$admin, null, false), $d);
             tenant_select($inst);
             $my = db();
             $tables = ['users', 'user_tokens', 'webauthn_credentials', 'backup_codes', 'instructor_levels', 'user_levels', 'categories',
@@ -114,9 +114,9 @@ try {
                     continue;
                 }
                 $st = $my->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
-                $st->execute([$t]);
+                $st->execute([tenant_prefix($inst['slug']) . $t]);
                 $cols = array_values(array_intersect($liteCols, $st->fetchAll(PDO::FETCH_COLUMN)));
-                $ins = $my->prepare("INSERT INTO `$t` (`" . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')');
+                $ins = $my->prepare("INSERT INTO $t (`" . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')');
                 $n = 0;
                 foreach ($lite->query("SELECT \"" . implode('","', $cols) . "\" FROM $t") as $row) {
                     $ins->execute(array_values($row));

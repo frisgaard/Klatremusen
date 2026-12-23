@@ -7,7 +7,7 @@ $user = require_page_login();
 if (!can_create_polls($user)) {
     http_response_code(403);
     page_header('Ingen adgang');
-    echo '<section class="card empty-state"><h1>Ingen adgang</h1><p>Kun administratorer og koordinatorer kan oprette afstemninger.</p><a class="btn btn-primary" href="index.php">Til forsiden</a></section>';
+    echo '<section class="card empty-state"><h1>Ingen adgang</h1><p>Kun administratorer og koordinatorer kan oprette afstemninger.</p><a class="btn btn-primary" href="./">Til forsiden</a></section>';
     page_footer();
     exit;
 }
@@ -90,7 +90,7 @@ page_header('Ny afstemning', 'page-create');
 
         <div class="pane kind-fixed">
             <?php if (!$schedules): ?>
-                <div class="alert">Der er ingen aktive vagtplaner. <a href="schedules.php">Opret en vagtplan</a> først.</div>
+                <div class="alert">Der er ingen aktive vagtplaner. <a href="schedules">Opret en vagtplan</a> først.</div>
             <?php else: ?>
             <div class="field-row">
                 <label class="field"><span>Vagtplan <em>*</em></span>

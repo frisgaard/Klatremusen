@@ -7,4 +7,4 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     control_check_csrf();
     ga_logout();
 }
-redirect('login.php');
+redirect('login');

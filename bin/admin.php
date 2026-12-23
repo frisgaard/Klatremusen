@@ -102,7 +102,7 @@ switch ($cmd) {
     case 'reset-link':
         $u = user_by_email((string)$a1);
         $raw = create_user_token('reset', $u['email'], $u['name'], null, (int)$u['id'], null);
-        out('Link (virker i 24 timer): ' . app_url() . '/accept.php?token=' . $raw);
+        out('Link (virker i 24 timer): ' . app_url() . '/accept?token=' . $raw);
         break;
 
     default:

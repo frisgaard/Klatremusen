@@ -4,11 +4,11 @@ declare(strict_types=1);
 /*
  * Support-adgang for globale administratorer (se lib/support.php).
  *
- *   support.php?token=…    engangslink fra kontrolpanelet – bekræftes med passkey
- *   support.php?approve=…  klubbens administrator godkender/afviser skriveadgang
- *   support.php            i en support-session: status, anmod om skriveadgang, afslut
+ *   support?token=…    engangslink fra kontrolpanelet – bekræftes med passkey
+ *   support?approve=…  klubbens administrator godkender/afviser skriveadgang
+ *   support            i en support-session: status, anmod om skriveadgang, afslut
  *                          for klubbens administratorer: oversigt og afbrydelse af support
- *   support.php?api=1&action=options|verify   JSON til passkey-bekræftelsen
+ *   support?api=1&action=options|verify   JSON til passkey-bekræftelsen
  */
 
 require __DIR__ . '/lib/bootstrap.php';
@@ -74,8 +74,8 @@ if (isset($_GET['api'])) {
             "{$g['admin_name']} ({$g['admin_email']}) fra klatremusen-support har nu LÆSEADGANG til jeres installation"
             . " indtil kl. " . substr($exp, 11, 5) . ".\n\nBegrundelse: {$g['reason']}\n\n"
             . "Support kan ikke ændre noget, medmindre en administrator godkender skriveadgang. "
-            . "Du kan se og afbryde support-adgang her:\n" . app_url() . "/support.php\n");
-        echo json_encode(['ok' => true, 'redirect' => 'index.php']);
+            . "Du kan se og afbryde support-adgang her:\n" . app_url() . "/support\n");
+        echo json_encode(['ok' => true, 'redirect' => './']);
     } catch (ApiError $e) {
         http_response_code($e->getCode());
         echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
@@ -91,7 +91,7 @@ if (isset($_GET['api'])) {
 if (isset($_GET['token'])) {
     $raw = (string)$_GET['token'];
     $g = link_grant($raw, $inst);
-    $GLOBALS['KM_API_URL'] = 'support.php?api=1';
+    $GLOBALS['KM_API_URL'] = 'support?api=1';
     page_header('Support-adgang', 'page-auth');
     if (!$g) {
         auth_card_start('Linket er ugyldigt', 'Support-linket er udløbet, allerede brugt eller hører ikke til denne klub. Lav et nyt i kontrolpanelet.');
@@ -133,7 +133,7 @@ if (isset($_GET['approve'])) {
                                           WHERE id = ? AND write_decided_at IS NULL AND write_token_hash = ?');
             $upd->execute([$ok ? 1 : 0, now(), $u['name'] . ' <' . $u['email'] . '>', $g['id'], hash('sha256', $raw)]);
             support_log((int)$g['id'], $ok ? 'write_approved' : 'write_rejected', $u['name'] . ' <' . $u['email'] . '>');
-            redirect('support.php?decided=' . ($ok ? 1 : 0));
+            redirect('support?decided=' . ($ok ? 1 : 0));
         }
     }
     page_header('Godkend skriveadgang');
@@ -189,8 +189,8 @@ if (is_support($u)) {
                 $n = support_mail_admins('Support beder om skriveadgang til ' . $inst['name'],
                     "{$g['admin_name']} ({$g['admin_email']}) fra klatremusen-support beder om SKRIVEADGANG til jeres installation.\n\n"
                     . "Begrundelse: $reason\n\nGodkend eller afvis her (kræver at du er logget ind som administrator):\n"
-                    . app_url() . '/support.php?approve=' . $raw . "\n\nGør du ingenting, har support kun læseadgang.\n");
-                redirect('support.php?requested=' . $n);
+                    . app_url() . '/support?approve=' . $raw . "\n\nGør du ingenting, har support kun læseadgang.\n");
+                redirect('support?requested=' . $n);
             }
         }
     }
@@ -232,7 +232,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($g && (int)$g['installation_id'] === (int)$inst['id'] && ($_POST['action'] ?? '') === 'revoke') {
         support_end($g, $u['name'] . ' <' . $u['email'] . '>');
     }
-    redirect('support.php');
+    redirect('support');
 }
 $st = control_db()->prepare('SELECT g.*, a.name AS admin_name, (SELECT COUNT(*) FROM support_log l WHERE l.grant_id = g.id) AS log_count
                              FROM support_grants g JOIN global_admins a ON a.id = g.admin_id

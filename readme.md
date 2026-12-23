@@ -2,9 +2,9 @@
 
 Skrevet i PHP (8.1+) med MySQL/MariaDB og jQuery. Ingen build-step og ingen Composer.
 
-Én installation kan køre mange klubber: et **globalt kontrolpanel** på hoveddomænet opretter
-klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatretech.dk`), sin egen
-database og sin egen databasebruger. En klub kan aldrig se en anden klubs data.
+Én installation kan køre mange klubber: et **globalt kontrolpanel** på `control.klatretech.dk/musen/`
+opretter klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatretech.dk/musen/`) og sine
+egne tabeller i den fælles database. En klub kan aldrig se en anden klubs data.
 
 ## Brugere og roller
 | Rolle | Kan |
@@ -38,7 +38,16 @@ php bin/admin.php --club=klatreklubben create-admin ny@firma.dk "Navn"
 ```
 
 ## Kontrolpanel og klubber
-Kontrolpanelet ligger på `https://<MAIN_DOMAIN>/control/` og bruges kun af **globale administratorer**. De logger ind med adgangskode **og altid passkey**.
+klatremusen ligger altid under stien `/musen/`, så subdomænerne også kan bruges af andre systemer:
+
+| Hvad | Adresse |
+|---|---|
+| Kontrolpanelet | `https://control.klatretech.dk/musen/` |
+| En klub (fx Østjysk Klatreklub, siteID `ojkk`) | `https://ojkk.klatretech.dk/musen/` |
+
+Alle sider har pæne adresser uden `.php` (fx `/musen/poll?id=…`). Gamle adresser med `.php` sendes videre til den pæne adresse.
+
+Kontrolpanelet bruges kun af **globale administratorer**. De logger ind med adgangskode **og altid passkey**.
 
 Den første globale administrator oprettes på serveren:
 ```
@@ -47,9 +56,9 @@ php bin/control.php create-admin dig@example.dk "Dit navn"
 Kommandoen giver et link, hvor du vælger adgangskode og registrerer din passkey. Derefter kan du invitere flere globale administratorer fra kontrolpanelet. Mister du din passkey: `php bin/control.php reset-passkeys dig@example.dk`.
 
 I kontrolpanelet kan du:
-- **oprette en klub:** navn, subdomæne (siteID), evt. eget domæne og administratorens e-mail. Databasen `km_<siteID>` og en databasebruger med adgang til netop den database oprettes automatisk, og administratoren får en invitation på mail. Har du ikke en MySQL-bruger, der må oprette databaser, kan du i stedet angive en database og bruger, som du har oprettet i forvejen
+- **oprette en klub:** navn, subdomæne (siteID), evt. eget domæne og administratorens e-mail. Klubbens tabeller oprettes automatisk med præfikset `klatremusen_<siteID>_`, og administratoren får en invitation på mail
 - lukke og åbne en klub, invitere en ny administrator, sætte eget domæne og hente `.htaccess` til det
-- **slette en klub** (skriv subdomænet for at bekræfte). En database, som kontrolpanelet selv har oprettet, slettes også
+- **slette en klub** (skriv subdomænet for at bekræfte). Alle klubbens tabeller slettes også
 - give **support-adgang** til en klub (se nedenfor)
 
 Fra kommandolinjen: `php bin/control.php list`, `create-installation <siteID> "<navn>" <admin-email> [--domain=…]` og `htaccess <siteID>`.
@@ -63,9 +72,9 @@ Globale administratorer har **ingen adgang** til klubbernes data, medmindre klub
 5. Alt logges. Klubbens administratorer kan under **Support** se, hvem der har haft adgang, hvad der er sket, og afbryde en session med det samme.
 
 ### Klubbens eget domæne (proxy)
-En klub kan bruge sit eget domæne, fx `booking.klatreklubben.dk`, så brugerne aldrig ser `<siteID>.klatretech.dk`:
+En klub kan bruge sit eget domæne, fx `booking.klatreklubben.dk`, så brugerne aldrig ser `<siteID>.klatretech.dk/musen`. klatremusen ligger da i roden af klubbens domæne (`https://booking.klatreklubben.dk/poll?id=…`):
 1. Skriv domænet som **Eget domæne** på klubben i kontrolpanelet. Så peger links i mails på klubbens domæne, og passkeys bindes til det.
-2. Tryk **Eget domæne** på klubben og hent den udfyldte `.htaccess` (eller kør `php bin/control.php htaccess <siteID>`). Skabelonen ligger i `proxy/htaccess.dist`, hvor `#klubbens-siteID#.klatretech.dk` er adressen, der proxy'es til.
+2. Tryk **Eget domæne** på klubben og hent den udfyldte `.htaccess` (eller kør `php bin/control.php htaccess <siteID>`). Skabelonen ligger i `proxy/htaccess.dist`, hvor `https://#klubbens-siteID#.klatretech.dk/musen/` er adressen, der proxy'es til.
 3. Læg filen som `.htaccess` i webroden for klubbens domæne. Webserveren dér skal have `mod_rewrite`, `mod_proxy` og `mod_proxy_http`, **`SSLProxyEngine On`** i virtual host-konfigurationen (det kan ikke stå i `.htaccess`) og et TLS-certifikat til domænet. Mange webhoteller tillader ikke proxy i `.htaccess`, så spørg udbyderen.
 
 klatremusen genkender klubbens domæne både via `X-Forwarded-Host` (som mod_proxy sætter) og via `Host` (hvis proxyen bruger `ProxyPreserveHost On`). Andre værdier i `X-Forwarded-Host` ignoreres.
@@ -116,52 +125,70 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 
 ## Installation
-1. **DNS:** en A-post for hoveddomænet (`klatretech.dk`) og en wildcard-post (`*.klatretech.dk`) til serveren.
-2. **TLS:** et certifikat, der dækker både hoveddomænet og `*.klatretech.dk` (wildcard-certifikater fra Let's Encrypt kræver DNS-validering).
-3. **Webserver:** PHP 8.1+ med `pdo_mysql`, `mbstring`, `openssl` og `sodium`. Hoveddomænet og alle subdomæner skal pege på samme mappe, fx i Apache:
+1. **DNS:** en wildcard-post (`*.klatretech.dk`) til serveren. Kontrolpanelet bruger `control.klatretech.dk`.
+2. **TLS:** et wildcard-certifikat til `*.klatretech.dk` (wildcard-certifikater fra Let's Encrypt kræver DNS-validering).
+3. **Webserver:** PHP 8.1+ med `pdo_mysql`, `mbstring`, `openssl` og `sodium`. Stien `/musen/` på **alle** subdomæner skal pege på klatremusen-mappen. Resten af subdomænerne er fri til andre systemer.
+
+   **Apache** (kræver `mod_rewrite`; al routing og spærring står i `.htaccess`):
    ```
    <VirtualHost *:443>
-       ServerName  klatretech.dk
+       ServerName  control.klatretech.dk
        ServerAlias *.klatretech.dk
-       DocumentRoot /var/www/klatremusen
+       DocumentRoot /var/www/klatretech          # andre systemer kan bo her
+       Alias /musen /var/www/klatremusen
        <Directory /var/www/klatremusen>
            AllowOverride All
+           Require all granted
        </Directory>
        # SSLEngine on + certifikat …
    </VirtualHost>
    ```
-4. **MySQL/MariaDB:** opret kontrolpanelets database og en bruger, der må oprette klubbernes databaser og brugere:
-   ```sql
-   CREATE DATABASE klatremusen_control CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-   CREATE USER 'klatremusen'@'localhost' IDENTIFIED BY 'lang-tilfældig-kode';
-   GRANT ALL ON klatremusen_control.* TO 'klatremusen'@'localhost';
-   -- kun til at oprette/slette klubber (kan være samme bruger):
-   GRANT ALL ON `km\_%`.* TO 'klatremusen'@'localhost' WITH GRANT OPTION;
-   GRANT CREATE USER ON *.* TO 'klatremusen'@'localhost';
+   Med `Alias` skal der stå `RewriteBase /musen/` i `.htaccess` lige efter `RewriteEngine On`. Ligger mappen i stedet fysisk som `<DocumentRoot>/musen`, er der intet at rette.
+
+   **nginx** (`.htaccess` virker ikke – kun `assets/` serveres direkte, alt andet går til `app.php`):
    ```
-   Hver klub får sin egen database (`km_<siteID>`) og sin egen databasebruger, som kun har adgang til den database. Adgangskoderne gemmes krypteret med `APP_KEY`.
+   location = /musen { return 301 /musen/; }
+   location ^~ /musen/assets/ {
+       alias /var/www/klatremusen/assets/;
+   }
+   location ^~ /musen/ {
+       include fastcgi_params;
+       fastcgi_param SCRIPT_FILENAME /var/www/klatremusen/app.php;
+       fastcgi_param SCRIPT_NAME     /musen/app.php;
+       fastcgi_pass  unix:/run/php/php8.3-fpm.sock;
+   }
+   ```
+4. **MySQL/MariaDB:** én database og én bruger med fulde rettigheder til den:
+   ```sql
+   CREATE DATABASE klatretech CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'klatremusen'@'localhost' IDENTIFIED BY 'lang-tilfældig-kode';
+   GRANT ALL ON klatretech.* TO 'klatremusen'@'localhost';
+   ```
+   Alt ligger i den database med præfikser: kontrolpanelet i `klatremusen_global_*` og hver klub i `klatremusen_<siteID>_*` (fx `klatremusen_ojkk_users`; bindestreger i siteID bliver til `_`). Databasen kan deles med andre systemer, så længe deres tabeller ikke starter med `klatremusen_`.
 5. Opret `config.local.php` (se nedenfor), og kør `php bin/control.php create-admin dig@example.dk "Dit navn"`.
 6. Sæt cron op (se nedenfor).
 
 Tabellerne oprettes og opdateres automatisk. `data/` bruges kun til fx `mail.log` og `cron.log`.
 
+**Adskillelse af klubberne:** alle klubber deler databasebruger, så adskillelsen sker i programmet. Hver forbindelse oversætter tabelnavne til netop én klubs præfiks (`lib/db.php`), og kontrolpanelet og klubberne kan ikke nå hinandens sider eller sessioner.
+
+**Udvikling:** `php -S 127.0.0.1:8000 bin/router.php` efterligner `.htaccess` (sæt `PUBLIC_SCHEME`/`PUBLIC_PORT` og `MAIN_DOMAIN = 'klatremusen.localhost'`, og åbn `http://control.klatremusen.localhost:8000/musen/`).
+
 ### Indstillinger: `config.local.php`
 Ret ikke i `config.php`. Opret i stedet `config.local.php` i roden – den er ikke i git (så `git pull` overskriver den ikke) og er spærret for webben. Alt, der ikke står i den, får standardværdien:
 ```php
 <?php
-const MAIN_DOMAIN = 'klatretech.dk';                     // kontrolpanel her, klubber på *.MAIN_DOMAIN
+const MAIN_DOMAIN       = 'klatretech.dk';               // klubber på <siteID>.MAIN_DOMAIN
+const CONTROL_SUBDOMAIN = 'control';                     // kontrolpanelet på control.MAIN_DOMAIN
+const APP_PATH          = '/musen';                      // stien på alle subdomænerne
 const APP_KEY     = '…64 hex-tegn…';                     // php -r "echo bin2hex(random_bytes(32));" – mist den ikke
 const MAIL_FROM   = 'klatremusen <noreply@example.dk>';  // tom = der sendes ingen mails
 
-const CONTROL_DB_HOST = '127.0.0.1';
-const CONTROL_DB_NAME = 'klatremusen_control';
-const CONTROL_DB_USER = 'klatremusen';
-const CONTROL_DB_PASS = '…';
-
-const TENANT_DB_HOST    = '127.0.0.1';                    // hvor klubbernes databaser oprettes
-const TENANT_DB_PREFIX  = 'km_';
-const PROVISION_DB_USER = 'klatremusen';                  // må oprette databaser og brugere (tom = i hånden)
-const PROVISION_DB_PASS = '…';
+const DB_HOST      = '127.0.0.1';
+const DB_NAME      = 'klatretech';
+const DB_USER      = 'klatremusen';
+const DB_PASS      = '…';
+const TABLE_PREFIX = 'klatremusen_';                     // → klatremusen_global_*, klatremusen_<siteID>_*
 
 const CANCEL_NOTICE_DAYS  = 7;   // afbud mindst så mange dage før tilbydes andre
 const STAFFING_ALERT_DAYS = 4;   // standard for bemandingstjekket (klubben kan ændre det under Indstillinger)
@@ -185,36 +212,28 @@ Hver klub sætter selv Facebook op under **Indstillinger** (kun klubbens adminis
 - **App-id og app-hemmelighed** fra klubbens app på developers.facebook.com. Med dem signeres alle kald (`appsecret_proof`), og man kan indsætte et kortvarigt brugertoken fra Graph API Explorer og få gemt et **sidetoken, der ikke udløber**.
 - **Test forbindelsen** viser navnet på den side, opslagene lægges på.
 
-Token og app-hemmelighed gemmes krypteret (med `APP_KEY`) i klubbens database og vises aldrig igen. Opslag laves via Graph API (`POST /{side-id}/feed`). Fejler et opslag, får administratorer og koordinatorer teksten på mail.
+Token og app-hemmelighed gemmes krypteret (med `APP_KEY`) i klubbens tabeller og vises aldrig igen. Opslag laves via Graph API (`POST /{side-id}/feed`). Fejler et opslag, får administratorer og koordinatorer teksten på mail.
 
 ### Adgangsspærring
-**Apache:** al spærring står i `.htaccess` i roden. Den kræver `mod_rewrite` og `AllowOverride All` for mappen. Den spærrer:
-- mapperne `data/`, `lib/`, `bin/` og `proxy/`
-- alle skjulte filer og mapper (`.git`, `.gitignore`, `.htaccess`, `.env` …), undtagen `.well-known` til fx Let's Encrypt
-- `config.php`, `config.local.php`, `readme.md` og filer som `*.sqlite`, `*.bak`, `*.log`, `*.sql`
-- mappeoversigter
+Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcontrolleren `app.php`, som kun kender de offentlige sider – alt andet (`data/`, `lib/`, `bin/`, `control/`, `proxy/`, `.git`, `config.php` …) svarer 404.
 
-Mangler `mod_rewrite`, giver siden fejl 500 i stedet for at åbne for alt. Er `AllowOverride` slået fra, ignorerer Apache filen helt. Tjek derfor efter installationen, at fx `https://dit-domæne/data/` og `https://dit-domæne/.git/config` svarer 403.
+**Apache:** `.htaccess` i roden sørger for det og spærrer desuden skjulte filer og filer som `config.local.php`, `*.sqlite`, `*.log` og `*.sql`. Den kræver `mod_rewrite` og `AllowOverride All` for mappen. Mangler `mod_rewrite`, giver siden fejl 500 i stedet for at åbne for alt. Er `AllowOverride` slået fra, ignorerer Apache filen helt. Tjek derfor efter installationen, at fx `https://ojkk.klatretech.dk/musen/data/mail.log` og `…/musen/.git/config` svarer 403 eller 404.
 
-**nginx:** `.htaccess` virker ikke. Tilføj i stedet i `server`-blokken:
-```
-location ~ ^/(data|lib|bin|proxy)(/|$) { deny all; }
-location ~ /\.(?!well-known/) { deny all; }
-location ~ ^/(config(\.local)?\.php|readme\.md)$ { deny all; }
-location ~ \.(sqlite|sqlite-wal|sqlite-shm|db|bundle|log|bak|old|orig|swp|dist|sql|sh|ini|md)$ { deny all; }
-```
+**nginx:** konfigurationen under Installation sender kun `assets/` direkte og alt andet til `app.php`, så der er intet ekstra at spærre.
 
 ## Filer
 | Fil | Indhold |
 |---|---|
+| `app.php` | Frontcontroller: pæne adresser, viderestilling fra `.php` og valg af side |
+| `bin/router.php` | Router til PHP's indbyggede webserver (udvikling) |
 | `index.php` | Oversigt over afstemninger |
 | `assets/create.js` | Formularen til at oprette en afstemning |
 | `poll.php` / `assets/poll.js` | Afstemningsside (deltager og arrangør) |
 | `api.php` | JSON-API, som jQuery kalder |
 | `export.php` | CSV- og ICS-eksport |
 | `lib/bootstrap.php` | Valg af klub ud fra værtsnavnet, sessioner og hjælpefunktioner |
-| `lib/db.php` | MySQL-forbindelse og skemaer for klubberne og kontrolpanelet |
-| `lib/tenant.php` | Klubber: opslag, oprettelse af database og bruger, eget domæne, proxy-`.htaccess` |
+| `lib/db.php` | MySQL-forbindelse med tabelpræfikser og skemaer for klubberne og kontrolpanelet |
+| `lib/tenant.php` | Klubber: adresser, opslag, oprettelse og sletning af tabeller, eget domæne, proxy-`.htaccess` |
 | `lib/support.php` / `support.php` | Support-adgang: engangslink, passkey, skriveadgang og log |
 | `lib/control_auth.php` | Globale administratorer: login, passkeys og invitationer |
 | `control/` / `assets/control.js` | Det globale kontrolpanel |

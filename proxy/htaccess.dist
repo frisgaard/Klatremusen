@@ -5,8 +5,8 @@
 #  Domæne:     #eget-domæne#
 #
 #  Læg filen som ".htaccess" i webroden for klubbens eget domæne. Alle besøg
-#  sendes videre til #klubbens-siteID#.klatretech.dk, men adressen i
-#  browseren forbliver klubbens eget domæne.
+#  sendes videre til https://#klubbens-siteID#.klatretech.dk/musen, men adressen
+#  i browseren forbliver klubbens eget domæne (klatremusen ligger i roden af det).
 #
 #  Krav til webserveren på klubbens domæne (Apache 2.4):
 #   - mod_rewrite, mod_proxy og mod_proxy_http skal være slået til
@@ -33,8 +33,8 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 # Alt andet hentes fra klubbens installation. Forespørgselsstrengen (?…)
 # sendes med automatisk. mod_proxy sætter X-Forwarded-Host, så klatremusen
 # ved, at brugeren står på klubbens eget domæne.
-RewriteRule ^(.*)$ https://#klubbens-siteID#.klatretech.dk/$1 [P,L]
+RewriteRule ^(.*)$ https://#klubbens-siteID#.klatretech.dk/musen/$1 [P,L]
 
 # Klatremusen sender kun relative omdirigeringer, så den interne adresse
-# ikke dukker op i browseren. Cookies sættes uden domæne og gælder derfor
-# kun klubbens eget domæne.
+# ikke dukker op i browseren. Cookies sættes uden domæne og med stien /, når
+# forespørgslen kommer via klubbens domæne, og gælder derfor kun det domæne.

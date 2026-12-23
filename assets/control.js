@@ -41,7 +41,7 @@ $(function () {
                     return '<tr data-id="' + i.id + '" data-slug="' + esc(i.slug) + '"><td><strong>' + esc(i.name) + '</strong><div class="muted small">' + esc(i.admin_email) + '</div></td>' +
                         '<td class="small"><a href="' + esc(i.public_url) + '/" target="_blank" rel="noopener">' + esc(i.public_url.replace(/^https?:\/\//, '')) + '</a>' +
                         (i.custom_domain ? '<div class="muted">→ ' + esc(i.url.replace(/^https?:\/\//, '')) + '</div>' : '') +
-                        '<div class="muted">DB ' + esc(i.db_name) + (i.provisioned ? '' : ' (manuel)') + '</div></td>' +
+                        '<div class="muted">Tabeller ' + esc(i.table_prefix) + '*</div></td>' +
                         '<td>' + (i.users == null ? '<span class="status-pill bad">DB-fejl</span>' : i.users) + '</td>' +
                         '<td>' + (i.status === 'active' ? '<span class="status-pill ok">Aktiv</span>' : '<span class="status-pill bad">Lukket</span>') + '</td>' +
                         '<td><div class="actions">' +
@@ -97,20 +97,13 @@ $(function () {
             var $m = A.modal('Ny installation', '<form class="stack">' +
                 '<label class="field"><span>Klubbens navn</span><input type="text" name="name" maxlength="100" required></label>' +
                 '<label class="field"><span>Subdomæne (siteID)</span><div class="time-range-edit"><input type="text" name="slug" maxlength="24" pattern="[a-z0-9-]+" required>' +
-                '<span class="muted">.' + esc(data.main_domain) + '</span></div></label>' +
+                '<span class="muted">.' + esc(data.main_domain) + esc(data.app_path) + '/</span></div></label>' +
                 '<label class="field"><span>Eget domæne (valgfrit)</span><input type="text" name="custom_domain" placeholder="fx booking.klatreklubben.dk"></label>' +
                 '<div class="field-row"><label class="field"><span>Administratorens navn</span><input type="text" name="admin_name" maxlength="80"></label>' +
                 '<label class="field"><span>Administratorens e-mail</span><input type="email" name="admin_email" required></label></div>' +
-                '<label class="check"><input type="checkbox" name="manual"' + (data.can_provision ? '' : ' checked disabled') + '> Brug en database, der allerede er oprettet</label>' +
-                '<div class="manual-db" ' + (data.can_provision ? 'hidden' : '') + '><div class="field-row">' +
-                '<label class="field"><span>Database</span><input type="text" name="db_name"></label>' +
-                '<label class="field"><span>Bruger</span><input type="text" name="db_user"></label>' +
-                '<label class="field"><span>Adgangskode</span><input type="password" name="db_pass" autocomplete="off"></label></div>' +
-                '<span class="muted small">Databasen skal være tom, og brugeren må kun have adgang til den database.</span></div>' +
-                (data.can_provision ? '<span class="muted small">Ellers oprettes databasen ' + esc(data.db_prefix) + '&lt;subdomæne&gt; og en bruger, der kun har adgang til den.</span>' : '') +
+                '<span class="muted small">Klubbens tabeller oprettes i databasen med præfikset <code>' + esc(data.table_prefix) + '&lt;subdomæne&gt;_</code>.</span>' +
                 '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Opret</button></div></form>');
             var f = $m.find('form')[0];
-            $(f.manual).on('change', function () { $m.find('.manual-db').prop('hidden', !this.checked); });
             $(f.name).on('input', function () {
                 if (!f.slug.dataset.touched) f.slug.value = this.value.toLowerCase().replace(/æ/g, 'ae').replace(/ø/g, 'oe').replace(/å/g, 'aa').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
             });
@@ -119,7 +112,7 @@ $(function () {
                 e.preventDefault();
                 var $b = $(f).find('[type=submit]').prop('disabled', true).text('Opretter…');
                 A.api('installation_create', { name: f.name.value, slug: f.slug.value, custom_domain: f.custom_domain.value, admin_name: f.admin_name.value,
-                    admin_email: f.admin_email.value, manual: f.manual.checked, db_name: f.db_name.value, db_user: f.db_user.value, db_pass: f.db_pass.value })
+                    admin_email: f.admin_email.value })
                     .done(function (r) {
                         $m.close(); load();
                         linkModal('Installationen er oprettet', 'Klubben kører nu på <a href="' + esc(r.url) + '/" target="_blank" rel="noopener">' + esc(r.url) +
@@ -184,7 +177,7 @@ $(function () {
             A.api('installation_status', { installation_id: i.id, status: to }).done(load);
         } else if (act === 'delete') {
             i = inst(el);
-            var c = prompt('Slet ' + i.name + (i.provisioned ? ' OG HELE DATABASEN ' + i.db_name : '') + '? Det kan ikke fortrydes.\n\nSkriv subdomænet (' + i.slug + ') for at bekræfte:');
+            var c = prompt('Slet ' + i.name + ' OG ALLE KLUBBENS DATA (tabellerne ' + i.table_prefix + '*)? Det kan ikke fortrydes.\n\nSkriv subdomænet (' + i.slug + ') for at bekræfte:');
             if (c === null) return;
             A.api('installation_delete', { installation_id: i.id, confirm: c }).done(function () { A.toast('Installationen er slettet', 'success'); load(); });
         } else if (act === 'end') {

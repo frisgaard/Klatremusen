@@ -83,7 +83,7 @@ function publish_body(array $u, array $polls, ?array $schedule, array $by): stri
             [$d, $t] = array_pad(explode('T', $p['deadline']), 2, '');
             $body .= '  Svarfrist: ' . option_label(['date' => $d, 'start_time' => null, 'category_id' => null], 'date') . ($t !== '' ? " kl. $t" : '') . "\n";
         }
-        $body .= '  ' . app_url() . '/poll.php?id=' . rawurlencode($p['id']) . "\n";
+        $body .= '  ' . app_url() . '/poll?id=' . rawurlencode($p['id']) . "\n";
     }
     return $body . "\nSvar venligst inden fristen.\n";
 }

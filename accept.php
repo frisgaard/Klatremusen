@@ -19,7 +19,7 @@ if (!$token) {
     http_response_code(404);
     page_header('Ugyldigt link', 'page-auth');
     auth_card_start('Linket er ugyldigt', 'Linket er udløbet, allerede brugt eller forkert. Bed en administrator om et nyt.');
-    echo '<a class="btn btn-primary" href="login.php">Gå til log ind</a></section>';
+    echo '<a class="btn btn-primary" href="login">Gå til log ind</a></section>';
     page_footer();
     exit;
 }
@@ -59,14 +59,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } catch (Throwable $e) {
             $db->rollBack();
             error_log('[klatremusen] accept: ' . $e->getMessage());
-            redirect('accept.php?token=' . rawurlencode($raw));
+            redirect('accept?token=' . rawurlencode($raw));
         }
         $st = $db->prepare('SELECT * FROM users WHERE id = ?');
         $st->execute([$uid]);
         $u = $st->fetch();
         login_user($u, !role_requires_mfa($u['role']));
         $state = auth_state($u);
-        redirect($state === 'ok' ? 'index.php' : ($state === 'enroll' ? 'account.php' : 'login.php'));
+        redirect($state === 'ok' ? './' : ($state === 'enroll' ? 'account' : 'login'));
     }
 }
 

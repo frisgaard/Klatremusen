@@ -146,15 +146,16 @@ function control_overview(array $in, array $a): array
     foreach ($db->query('SELECT * FROM installations ORDER BY name')->fetchAll() as $i) {
         $users = null;
         try {
-            $users = (int)tenant_pdo($i)->query('SELECT COUNT(*) FROM users')->fetchColumn();
+            // Citeret tabelnavn med klubbens præfiks (røres ikke af kontrolpanelets præfiks)
+            $users = (int)$db->query('SELECT COUNT(*) FROM `' . tenant_prefix($i['slug']) . 'users`')->fetchColumn();
         } catch (Throwable $e) {
             error_log('[klatremusen] overview ' . $i['slug'] . ': ' . $e->getMessage());
         }
         $insts[] = [
             'id' => (int)$i['id'], 'slug' => $i['slug'], 'name' => $i['name'], 'url' => tenant_url($i), 'status' => $i['status'],
             'custom_domain' => $i['custom_domain'], 'public_url' => tenant_public_url($i),
-            'admin_email' => $i['admin_email'], 'db_name' => $i['db_name'], 'db_user' => $i['db_user'],
-            'provisioned' => (bool)$i['provisioned'], 'created_at' => $i['created_at'], 'users' => $users,
+            'admin_email' => $i['admin_email'], 'table_prefix' => tenant_prefix($i['slug']),
+            'created_at' => $i['created_at'], 'users' => $users,
         ];
     }
     $grants = array_map(fn($g) => [
@@ -178,7 +179,7 @@ function control_overview(array $in, array $a): array
     return [
         'installations' => $insts, 'grants' => $grants, 'admins' => $admins, 'keys' => $keys,
         'me' => ['id' => (int)$a['id'], 'name' => $a['name'], 'email' => $a['email']],
-        'can_provision' => PROVISION_DB_USER !== '', 'main_domain' => main_domain(), 'db_prefix' => TENANT_DB_PREFIX,
+        'main_domain' => main_domain(), 'app_path' => app_path(), 'table_prefix' => TABLE_PREFIX,
         'support_minutes' => SUPPORT_SESSION_MINUTES, 'link_minutes' => SUPPORT_LINK_MINUTES,
     ];
 }
@@ -191,13 +192,8 @@ function control_installation_create(array $in, array $a): array
     $name = str_in($in, 'name', 100, 'Klubbens navn');
     $email = email_in($in, 'admin_email');
     $adminName = str_in($in, 'admin_name', 80, 'Administratorens navn', false);
-    $manual = null;
-    if (!empty($in['manual'])) {
-        $manual = ['db_name' => str_in($in, 'db_name', 64, 'Database'), 'db_user' => str_in($in, 'db_user', 80, 'Databasebruger'),
-                   'db_pass' => (string)($in['db_pass'] ?? '')];
-    }
     $domain = domain_in($in);
-    $inst = provision_installation($slug, $name, $email, $manual, (int)$a['id']);
+    $inst = provision_installation($slug, $name, $email, (int)$a['id']);
     if ($domain !== null) {
         control_db()->prepare('UPDATE installations SET custom_domain = ? WHERE id = ?')->execute([$domain, $inst['id']]);
         $inst = find_installation((int)$inst['id']);
@@ -266,11 +262,9 @@ function control_installation_delete(array $in, array $a): array
     if ((string)($in['confirm'] ?? '') !== $inst['slug']) {
         throw new ApiError('Skriv subdomænet for at bekræfte sletningen.', 422);
     }
-    if ($inst['provisioned']) {
-        drop_tenant_database($inst['db_name'], $inst['db_user']);
-    }
     control_db()->prepare('DELETE FROM installations WHERE id = ?')->execute([$inst['id']]);
-    return ['dropped' => (bool)$inst['provisioned']];
+    drop_tenant_tables($inst['slug']);
+    return [];
 }
 
 /* ---------------------------------------------------------------------- support */
@@ -289,7 +283,7 @@ function control_support_start(array $in, array $a): array
         ->execute([$inst['id'], $a['id'], $reason, hash('sha256', $raw), now(), $exp]);
     $id = (int)control_db()->lastInsertId();
     support_log($id, 'link', $a['name']);
-    return ['link' => tenant_url($inst) . '/support.php?token=' . $raw, 'expires_at' => $exp];
+    return ['link' => tenant_url($inst) . '/support?token=' . $raw, 'expires_at' => $exp];
 }
 
 function control_support_end(array $in, array $a): array

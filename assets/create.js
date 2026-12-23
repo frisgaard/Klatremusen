@@ -381,7 +381,7 @@ $(function () {
         }
         var $btn = $form.find('[type=submit]').prop('disabled', true).text('Opretter…');
         A.api('create_poll', payload).done(function (r) {
-            location.href = 'poll.php?id=' + encodeURIComponent(r.id) + '&new=1';
+            location.href = 'poll?id=' + encodeURIComponent(r.id) + '&new=1';
         }).fail(function () {
             $btn.prop('disabled', false).text('Opret afstemning');
         });

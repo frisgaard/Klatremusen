@@ -52,7 +52,7 @@ $(function () {
                 (drafts ? ' · <span class="badge badge-draft">' + drafts + (drafts === 1 ? ' kladde' : ' kladder') + '</span>' : '') + '</div></div>' +
                 '<div class="actions">' +
                 (drafts ? '<button type="button" class="btn btn-small btn-primary schedule-publish">📣 Meld ' + (s.published_at ? drafts + ' nye ' : '') + 'færdig</button>' : '') +
-                (!s.past ? '<a class="btn btn-small btn-primary" href="new.php?kind=fixed&schedule=' + s.id + '">+ Fast kursus</a>' : '') +
+                (!s.past ? '<a class="btn btn-small btn-primary" href="new?kind=fixed&schedule=' + s.id + '">+ Fast kursus</a>' : '') +
                 (!s.courses.length ? '<button type="button" class="btn btn-small btn-danger schedule-delete">Slet</button>' : '') +
                 '</div></div>';
             if (!s.courses.length) {
@@ -63,7 +63,7 @@ $(function () {
                     s.courses.map(function (c) {
                         return '<tr><td>' + esc(A.fmtDate(c.date, true)) + '</td><td>' + esc(time(c)) + '</td>' +
                             '<td>' + (c.category ? '<span class="cat-pill cat-' + esc(c.color) + '">' + esc(c.category) + '</span>' : '') + '</td>' +
-                            '<td><a href="poll.php?id=' + encodeURIComponent(c.poll_id) + '">' + esc(c.title) + '</a>' + (c.sessions > 1 ? ' <span class="badge badge-muted">gang ' + c.session + '/' + c.sessions + '</span>' : '') + (c.closed ? ' <span class="badge badge-muted">Lukket</span>' : '') + (!c.published ? ' <span class="badge badge-draft">Kladde</span>' : '') + '</td>' +
+                            '<td><a href="poll?id=' + encodeURIComponent(c.poll_id) + '">' + esc(c.title) + '</a>' + (c.sessions > 1 ? ' <span class="badge badge-muted">gang ' + c.session + '/' + c.sessions + '</span>' : '') + (c.closed ? ' <span class="badge badge-muted">Lukket</span>' : '') + (!c.published ? ' <span class="badge badge-draft">Kladde</span>' : '') + '</td>' +
                             '<td>' + c.answers + '</td><td>' + c.assigned + (c.cancellations ? ' <span class="badge badge-cancelled">' + c.cancellations + ' afbud</span>' : '') + (c.pending ? ' <span class="badge badge-pending">' + c.pending + ' venter</span>' : '') + '</td>' +
                             '<td class="small">' + (c.deadline ? esc(A.fmtDateTime(c.deadline)) : '–') + '</td>' +
                             '<td class="small">' + (c.assign_date ? esc(A.fmtDate(c.assign_date)) : '–') + '</td></tr>';

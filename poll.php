@@ -14,7 +14,7 @@ if (!$poll) {
     <section class="card empty-state">
         <h1>Afstemningen findes ikke</h1>
         <p>Linket er måske forkert, eller afstemningen er blevet slettet.</p>
-        <a class="btn btn-primary" href="index.php">Til forsiden</a>
+        <a class="btn btn-primary" href="./">Til forsiden</a>
     </section>
     <?php
     page_footer();
@@ -29,7 +29,7 @@ if (!can_view_poll($poll, $user)) {
         <h1>Du kan ikke se denne afstemning</h1>
         <p>Afstemningen indeholder kurser, som kræver instruktørniveauer, du ikke har.
            Kontakt en administrator, hvis du mener, det er en fejl.</p>
-        <a class="btn btn-primary" href="index.php">Til forsiden</a>
+        <a class="btn btn-primary" href="./">Til forsiden</a>
     </section>
     <?php
     page_footer();

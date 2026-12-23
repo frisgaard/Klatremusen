@@ -6,37 +6,35 @@ defined('APP_NAME') || define('APP_NAME', 'klatremusen');
 defined('APP_TIMEZONE') || define('APP_TIMEZONE', 'Europe/Copenhagen');
 
 /*
- * Domæner. Kontrolpanelet ligger på https://MAIN_DOMAIN/control/, og hver klub får sit eget
- * subdomæne, fx https://klatreklubben.MAIN_DOMAIN/. DNS skal have en wildcard-post (*.MAIN_DOMAIN),
- * og webserveren skal sende både hoveddomænet og alle subdomæner til denne mappe.
+ * Adresser. Subdomænerne under MAIN_DOMAIN kan deles med andre systemer; klatremusen ligger altid
+ * under stien APP_PATH:
+ *   kontrolpanelet:  https://CONTROL_SUBDOMAIN.MAIN_DOMAIN/musen/   (fx https://control.klatretech.dk/musen/)
+ *   en klub:         https://<siteID>.MAIN_DOMAIN/musen/            (fx https://ojkk.klatretech.dk/musen/)
+ * DNS skal have en wildcard-post (*.MAIN_DOMAIN), og webserveren skal sende APP_PATH på alle
+ * subdomæner til denne mappe (se readme.md).
  */
 defined('MAIN_DOMAIN') || define('MAIN_DOMAIN', 'klatretech.dk');
+defined('CONTROL_SUBDOMAIN') || define('CONTROL_SUBDOMAIN', 'control');
+defined('APP_PATH') || define('APP_PATH', '/musen');      // '' = i roden af subdomænet
 defined('PUBLIC_SCHEME') || define('PUBLIC_SCHEME', 'https');
 defined('PUBLIC_PORT') || define('PUBLIC_PORT', '');   // kun hvis der ikke bruges 443/80, fx '8080'
 
-// Hemmelig nøgle (mindst 32 tegn) til kryptering af klubbernes databaseadgangskoder.
+// Hemmelig nøgle (mindst 32 tegn) til kryptering af fx klubbernes Facebook-tokens.
 // Lav en med: php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"  – og mist den ikke.
 defined('APP_KEY') || define('APP_KEY', '');
 
-// Kontrolpanelets database (installationer, globale administratorer og support-adgange)
-defined('CONTROL_DB_HOST') || define('CONTROL_DB_HOST', '127.0.0.1');
-defined('CONTROL_DB_PORT') || define('CONTROL_DB_PORT', 3306);
-defined('CONTROL_DB_NAME') || define('CONTROL_DB_NAME', '');
-defined('CONTROL_DB_USER') || define('CONTROL_DB_USER', '');
-defined('CONTROL_DB_PASS') || define('CONTROL_DB_PASS', '');
-
-// Hvor klubbernes databaser ligger. Hver klub får sin egen database og databasebruger
-// (TENANT_DB_PREFIX + subdomænet), som kun har adgang til den database.
-defined('TENANT_DB_HOST') || define('TENANT_DB_HOST', '127.0.0.1');
-defined('TENANT_DB_PORT') || define('TENANT_DB_PORT', 3306);
-defined('TENANT_DB_PREFIX') || define('TENANT_DB_PREFIX', 'km_');
-defined('TENANT_DB_USER_HOST') || define('TENANT_DB_USER_HOST', 'localhost');   // værten i 'bruger'@'vært'
-
-// En MySQL-bruger med ret til at oprette databaser og brugere (CREATE, CREATE USER, GRANT OPTION),
-// så kontrolpanelet kan oprette nye klubber. Tom = databasen og brugeren oprettes i hånden og
-// angives, når klubben oprettes.
-defined('PROVISION_DB_USER') || define('PROVISION_DB_USER', '');
-defined('PROVISION_DB_PASS') || define('PROVISION_DB_PASS', '');
+/*
+ * Database. Alt ligger i én MySQL/MariaDB-database. Tabellerne har præfikser:
+ *   kontrolpanelet:  TABLE_PREFIX . 'global_'          (fx klatremusen_global_installations)
+ *   en klub:         TABLE_PREFIX . '<siteID>_'        (fx klatremusen_ojkk_users)
+ * Bindestreger i et siteID bliver til understreger i tabelnavnene.
+ */
+defined('DB_HOST') || define('DB_HOST', '127.0.0.1');
+defined('DB_PORT') || define('DB_PORT', 3306);
+defined('DB_NAME') || define('DB_NAME', '');
+defined('DB_USER') || define('DB_USER', '');
+defined('DB_PASS') || define('DB_PASS', '');
+defined('TABLE_PREFIX') || define('TABLE_PREFIX', 'klatremusen_');
 
 // Support: engangslinket gælder så mange minutter, og en support-session så mange minutter
 defined('SUPPORT_LINK_MINUTES') || define('SUPPORT_LINK_MINUTES', 15);

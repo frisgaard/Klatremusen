@@ -150,7 +150,7 @@ function notify_takeover(array $c, array $poll): int
     $label = count($group) > 1
         ? 'hele kurset (' . count($group) . ' gange: ' . implode(', ', array_map(fn($g) => option_label($g, $poll['type']), $group)) . ')'
         : option_label($c, $poll['type']);
-    $link = app_url() . '/poll.php?id=' . rawurlencode($poll['id']);
+    $link = app_url() . '/poll?id=' . rawurlencode($poll['id']);
     $n = 0;
     foreach (takeover_candidates($c, $poll) as $u) {
         send_mail($u['email'], 'Ledig vagt: ' . $poll['title'] . ' ' . $label,
@@ -442,7 +442,7 @@ function check_staffing(): array
             continue;
         }
         $when = event_when($o);
-        $link = app_url() . '/poll.php?id=' . rawurlencode($o['poll_id']);
+        $link = app_url() . '/poll?id=' . rawurlencode($o['poll_id']);
         $channel = 'mail';
         $ok = false;
         $detail = '';

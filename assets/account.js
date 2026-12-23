@@ -95,7 +95,7 @@ $(function () {
             return A.api('key_register', $.extend({ name: name }, att));
         }).done(function (r) {
             A.toast('Sikkerhedsnøglen er registreret', 'success');
-            var after = function () { if (wasEnroll) location.href = 'index.php'; else load(); };
+            var after = function () { if (wasEnroll) location.href = './'; else load(); };
             if (r.codes) showCodes(r.codes, after); else after();
         }).fail(function (err) {
             if (typeof err !== 'string') A.toast(A.webauthnError(err), 'error');

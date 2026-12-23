@@ -15,7 +15,7 @@ if ($state === 'none') {
         control_footer();
         exit;
     }
-    redirect('login.php');
+    redirect('login');
 }
 control_header('Kontrolpanel', $a);
 if ($state === 'verify'): ?>
