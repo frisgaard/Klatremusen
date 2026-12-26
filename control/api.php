@@ -182,7 +182,7 @@ function control_overview(array $in, array $a): array
         'me' => ['id' => (int)$a['id'], 'name' => $a['name'], 'email' => $a['email']],
         'main_domain' => main_domain(), 'app_path' => app_path(), 'table_prefix' => TABLE_PREFIX,
         'support_minutes' => SUPPORT_SESSION_MINUTES, 'link_minutes' => SUPPORT_LINK_MINUTES,
-        'certs' => ['enabled' => certs_enabled(), 'list' => $certs, 'last_run' => control_setting('certs_last_run'),
+        'certs' => ['enabled' => certs_enabled(), 'list' => $certs, 'mode' => cert_mode(), 'folder' => WEBHOTEL_FOLDER, 'api' => SIMPLY_API_KEY !== '', 'last_run' => control_setting('certs_last_run'),
                     'control_host' => control_host(), 'now' => now(),
                     'staging' => str_contains(ACME_DIRECTORY, 'staging')],
     ];
@@ -205,6 +205,7 @@ function control_cert_request(array $in, array $a): array
     if (!certs_enabled()) {
         throw new ApiError('SSL-certifikater er ikke slået til (SIMPLY_API_KEY i config.local.php).', 409);
     }
+    // (webhotel: "Tjek nu"; server: hent/forny nu)
     $host = cert_host_in($in);
     $existing = cert_find($host);
     if ($existing && $existing['status'] === 'remove') {

@@ -14,9 +14,15 @@ declare(strict_types=1);
 
 final class CertError extends RuntimeException {}
 
+function cert_mode(): string
+{
+    return CERT_MODE === 'server' ? 'server' : 'webhotel';
+}
+
+/** Webhotel: overvågning er altid slået til. Server: kræver Simply-nøglen til DNS-valideringen. */
 function certs_enabled(): bool
 {
-    return SIMPLY_API_KEY !== '';
+    return cert_mode() === 'webhotel' || SIMPLY_API_KEY !== '';
 }
 
 /** Værtsnavne, der må have et certifikat: <noget>.MAIN_DOMAIN */
@@ -134,6 +140,20 @@ function simply_del_txt(string $domain, string $name, string $value): int
         }
     }
     return $n;
+}
+
+/** Webhotellets subdomæner: [fqdn => mappe], eller null uden API-nøgle */
+function simply_subdomains(string $domain): ?array
+{
+    if (SIMPLY_API_KEY === '') {
+        return null;
+    }
+    [$product] = simply_find_product($domain);
+    $out = [];
+    foreach (simply_request('GET', '/my/products/' . rawurlencode($product) . '/subdomains/')['subdomains'] ?? [] as $s) {
+        $out[strtolower((string)($s['fqdn'] ?? ''))] = (string)($s['folder'] ?? '');
+    }
+    return $out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -502,6 +522,9 @@ function certs_run(?string $only = null, ?callable $log = null): array
     if (!is_dir(CERT_DIR) && !@mkdir(CERT_DIR, 0700, true)) {
         throw new CertError('Kan ikke oprette CERT_DIR (' . CERT_DIR . ')');
     }
+    if (cert_mode() === 'webhotel') {
+        return certs_check_webhotel($only, $log, $lines);
+    }
     $lock = fopen(rtrim(CERT_DIR, '/') . '/.lock', 'c');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
         $log('Et andet certifikatjob kører allerede.');
@@ -560,6 +583,118 @@ function certs_run(?string $only = null, ?callable $log = null): array
         if ($changed && CERT_RELOAD_COMMAND !== '') {
             exec(CERT_RELOAD_COMMAND . ' 2>&1', $out, $code);
             $log('Webserveren genindlæst' . ($code === 0 ? '' : " – FEJL ($code): " . implode(' ', $out)));
+        }
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+    return $lines;
+}
+
+/* ------------------------------------------------------------------ */
+/* Webhotel: tjek af subdomæne og HTTPS                                */
+/* ------------------------------------------------------------------ */
+
+/** Hvilket certifikat serverer værtsnavnet? @return array{ok:bool,expires:?string,issuer:string,error:string} */
+function cert_tls_check(string $host): array
+{
+    $ssl = ['peer_name' => $host, 'verify_peer' => true, 'verify_peer_name' => true, 'capture_peer_cert' => true, 'SNI_enabled' => true];
+    if (ACME_CA_FILE !== '') {
+        $ssl['cafile'] = ACME_CA_FILE;
+    }
+    // OpenSSL-fejlen kommer i en tidligere advarsel end "Unable to connect", så alle samles
+    $warnings = [];
+    set_error_handler(static function (int $no, string $str) use (&$warnings): bool { $warnings[] = $str; return true; });
+    try {
+        $c = stream_socket_client('ssl://' . $host . ':' . (int)CERT_CHECK_PORT, $errno, $errstr, 15, STREAM_CLIENT_CONNECT,
+            stream_context_create(['ssl' => $ssl]));
+    } finally {
+        restore_error_handler();
+    }
+    if (!$c) {
+        $msg = implode(' ', $warnings) . ' ' . $errstr;
+        $msg = preg_match('/did not match|certificate verify failed|unable to get|self.signed/i', $msg)
+            ? 'serveren viser ikke et gyldigt certifikat til ' . $host
+            : (preg_match('/getaddrinfo|resolve/i', $msg) ? $host . ' findes ikke i DNS' : 'ingen forbindelse på port ' . (int)CERT_CHECK_PORT);
+        return ['ok' => false, 'expires' => null, 'issuer' => '', 'error' => $msg];
+    }
+    $cert = stream_context_get_params($c)['options']['ssl']['peer_certificate'] ?? null;
+    fclose($c);
+    $info = $cert ? openssl_x509_parse($cert) : false;
+    if (!$info) {
+        return ['ok' => false, 'expires' => null, 'issuer' => '', 'error' => 'certifikatet kunne ikke læses'];
+    }
+    return ['ok' => true, 'expires' => date('Y-m-d H:i:s', (int)$info['validTo_time_t']),
+            'issuer' => (string)($info['issuer']['O'] ?? $info['issuer']['CN'] ?? ''), 'error' => ''];
+}
+
+/** Tjek ét værtsnavn. @return array{0:string,1:?string,2:?string} [status, udløb, problem] */
+function webhotel_check_host(string $host, ?array $subs, string $apiError = ''): array
+{
+    $label = substr($host, 0, -strlen('.' . main_domain()));
+    if ($subs !== null) {
+        if (!isset($subs[$host])) {
+            return ['pending', null, "Subdomænet \"$label\" er ikke oprettet hos Simply."];
+        }
+        $want = rtrim(WEBHOTEL_FOLDER, '/');
+        if ($want !== '' && rtrim($subs[$host], '/') !== $want) {
+            return ['pending', null, "Subdomænet peger på mappen {$subs[$host]}, men skal pege på $want. Mappen kan ikke ændres – slet subdomænet hos Simply og opret det igen."];
+        }
+    }
+    $t = cert_tls_check($host);
+    if (!$t['ok']) {
+        return ['pending', null, 'HTTPS virker ikke endnu: ' . $t['error'] . '.' . ($apiError !== '' ? ' (Simply-API: ' . $apiError . ')' : '')];
+    }
+    if ($t['expires'] < date('Y-m-d H:i:s', time() + 14 * 86400)) {
+        return ['valid', $t['expires'], 'Certifikatet udløber snart. Tjek Let\'s Encrypt under HTTPS-beskyttelse hos Simply.'];
+    }
+    return ['valid', $t['expires'], null];
+}
+
+function certs_check_webhotel(?string $only, callable $log, array &$lines): array
+{
+    $dir = __DIR__ . '/../data';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700, true);
+    }
+    $lock = fopen($dir . '/certs.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+        $log('Et andet certifikatjob kører allerede.');
+        return $lines;
+    }
+    try {
+        $db = control_db();
+        control_setting_set('certs_last_run', now());
+        if (!cert_find(control_host())) {
+            cert_request(control_host());
+        }
+        foreach ($db->query("SELECT * FROM certificates WHERE status = 'remove'")->fetchAll() as $c) {
+            if ($only === null || $c['hostname'] === $only) {
+                $db->prepare('DELETE FROM certificates WHERE id = ?')->execute([$c['id']]);
+                $log("{$c['hostname']}: fjernet fra listen – husk at slette subdomænet hos Simply");
+            }
+        }
+        $st = $db->prepare('SELECT * FROM certificates WHERE force_renew = 1 OR next_attempt_at IS NULL OR next_attempt_at <= ? ORDER BY id');
+        $st->execute([now()]);
+        $due = array_filter($st->fetchAll(), fn($c) => $only === null || $c['hostname'] === $only);
+        if (!$due) {
+            return $lines;
+        }
+        $subs = null;
+        $apiError = '';
+        try {
+            $subs = simply_subdomains(main_domain());
+        } catch (Throwable $e) {
+            $apiError = $e->getMessage();
+            $log('Simply-API: ' . $apiError);
+        }
+        foreach ($due as $c) {
+            [$status, $exp, $problem] = webhotel_check_host($c['hostname'], $subs, $apiError);
+            // Klar: tjek igen om 6 timer. Mangler opsætning: om 5 minutter.
+            $next = date('Y-m-d H:i:s', time() + ($status === 'valid' ? 6 * 3600 : 300));
+            $db->prepare('UPDATE certificates SET status = ?, expires_at = ?, last_error = ?, next_attempt_at = ?, force_renew = 0, attempts = 0, updated_at = ? WHERE id = ?')
+                ->execute([$status, $exp, $problem, $next, now(), $c['id']]);
+            $log($c['hostname'] . ': ' . ($status === 'valid' ? 'HTTPS OK, certifikatet gælder til ' . $exp : 'mangler opsætning') . ($problem ? " – $problem" : ''));
         }
     } finally {
         flock($lock, LOCK_UN);

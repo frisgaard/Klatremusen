@@ -380,3 +380,5 @@ textarea.htaccess { width: 100%; white-space: pre; word-break: normal; }
 .fb-preview { white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-family: inherit; }
 .fb-tools { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
 .fb-tools .fb-exchange { margin-top: 12px; }
+.simply-steps { margin: 6px 0 0; padding-left: 20px; max-width: 34em; color: var(--muted); }
+.simply-steps li { margin: 2px 0; }

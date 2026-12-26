@@ -32,7 +32,14 @@ $(function () {
     /* ---------- SSL-certifikater ---------- */
     function dk(ts) { return ts ? ts.slice(8, 10) + '.' + ts.slice(5, 7) + '.' + ts.slice(0, 4) + ' ' + ts.slice(11, 16) : ''; }
     function certFor(host) { return (data.certs.list || []).filter(function (c) { return c.hostname === host; })[0] || null; }
+    function webhotel() { return data.certs.mode === 'webhotel'; }
     function certPill(c) {
+        if (webhotel()) {
+            if (!c) return '<span class="status-pill">Ikke tjekket</span>';
+            if (c.status === 'valid') return '<span class="status-pill ' + (c.last_error ? 'warn' : 'ok') + '" title="' + esc(c.last_error || '') + '">HTTPS til ' + dk(c.expires_at).slice(0, 10) + '</span>';
+            if (c.status === 'pending') return '<span class="status-pill warn" title="' + esc(c.last_error || '') + '">Mangler opsætning</span>';
+            return '<span class="status-pill">Fjernes</span>';
+        }
         if (!c) return '<span class="status-pill">Intet SSL</span>';
         if (c.status === 'valid') return '<span class="status-pill ' + (c.last_error ? 'warn' : 'ok') + '" title="' + esc(c.last_error || '') + '">' +
             (c.force_renew ? 'Fornyes' : 'SSL til ' + dk(c.expires_at).slice(0, 10)) + '</span>';
@@ -40,7 +47,44 @@ $(function () {
         if (c.status === 'failed') return '<span class="status-pill bad" title="' + esc(c.last_error || '') + '">SSL fejlet</span>';
         return '<span class="status-pill">SSL fjernes</span>';
     }
+    /** Webhotel: hvad der skal gøres hos Simply for et værtsnavn */
+    function simplySteps(c) {
+        var label = c.hostname.slice(0, -(data.main_domain.length + 1));
+        return '<ol class="small simply-steps">' +
+            '<li>Opret subdomænet <strong>' + esc(label) + '</strong> i Simply\'s kontrolpanel under <em>Website › Subdomæner</em>' +
+            (data.certs.folder ? ' med mappen <code>' + esc(data.certs.folder) + '</code>' : ' med samme mappe som de andre subdomæner') + '.</li>' +
+            '<li>Vælg <em>Let\'s Encrypt DV-certifikat</em> ud for <strong>' + esc(c.hostname) + '</strong> under <em>Website › HTTPS-beskyttelse</em>, og slå <em>Tvunget HTTPS</em> til.</li>' +
+            '<li>Tryk <em>Tjek nu</em>.</li></ol>';
+    }
+    function webhotelCard(d) {
+        var C = d.certs, h = '<section class="card certs-card"><div class="card-head"><h2>Subdomæner og HTTPS</h2>' +
+            '<button type="button" class="btn" data-act="cert-add">+ Overvåg værtsnavn</button></div>' +
+            '<p class="muted small">Klatremusen kører på et Simply.com-webhotel. Hver ny klub skal have et subdomæne og et Let\'s Encrypt-certifikat i Simply\'s kontrolpanel ' +
+            '(det kan Simply\'s API ikke). Simply fornyer selv certifikaterne. Klatremusen tjekker' + (C.api ? ' via Simply\'s API, at subdomænet findes,' : '') +
+            ' at HTTPS virker, og advarer, hvis et certifikat er ved at udløbe.' +
+            (C.api ? '' : ' Sæt <code>SIMPLY_API_KEY</code> (læseadgang er nok), så tjekkes subdomænerne også.') + '</p>';
+        var age = C.last_run ? (Date.parse(C.now.replace(' ', 'T')) - Date.parse(C.last_run.replace(' ', 'T'))) / 60000 : null;
+        if (age === null || age > 30) {
+            h += '<div class="alert">Tjekket (<code>php bin/certs.php run</code>) ' + (age === null ? 'har ikke kørt endnu' : 'kørte sidst ' + esc(dk(C.last_run))) +
+                '. Læg det i crontab via SSH, fx hvert 5. minut.</div>';
+        } else {
+            h += '<p class="muted small">Sidst tjekket ' + esc(dk(C.last_run)) + '.</p>';
+        }
+        h += C.list.length ? '<div class="table-scroll"><table class="list cert-table"><thead><tr><th>Værtsnavn</th><th>Bruges af</th><th>Status</th><th></th></tr></thead><tbody>' +
+            C.list.map(function (c) {
+                var inst = data.installations.filter(function (i) { return i.id === c.installation_id; })[0];
+                var owner = inst ? esc(inst.name) : (c.hostname === C.control_host ? 'Kontrolpanelet' : '<span class="muted">Andet</span>');
+                var extra = !inst && c.hostname !== C.control_host;
+                return '<tr data-host="' + esc(c.hostname) + '"><td>' + esc(c.hostname) + '</td><td class="small">' + owner + '</td>' +
+                    '<td>' + certPill(c) + (c.status === 'pending' ? '<div class="small cert-error">' + esc(c.last_error || 'Ikke tjekket endnu.') + '</div>' + simplySteps(c) :
+                        (c.last_error ? '<div class="small cert-error">' + esc(c.last_error) + '</div>' : '')) + '</td>' +
+                    '<td><div class="actions">' + (c.status !== 'remove' ? '<button type="button" class="btn btn-tiny" data-act="cert-renew">Tjek nu</button>' : '') +
+                    (extra && c.status !== 'remove' ? '<button type="button" class="btn btn-tiny btn-danger" data-act="cert-remove">Fjern</button>' : '') + '</div></td></tr>';
+            }).join('') + '</tbody></table></div>' : '<p class="muted">Ingen værtsnavne endnu.</p>';
+        return h + '</section>';
+    }
     function certsCard(d) {
+        if (d.certs.mode === 'webhotel') return webhotelCard(d);
         var C = d.certs, h = '<section class="card certs-card"><div class="card-head"><h2>SSL-certifikater</h2>' +
             (C.enabled ? '<button type="button" class="btn" data-act="cert-add">+ Andet værtsnavn</button>' : '') + '</div>';
         if (!C.enabled) {
@@ -146,7 +190,8 @@ $(function () {
                 '<div class="field-row"><label class="field"><span>Administratorens navn</span><input type="text" name="admin_name" maxlength="80"></label>' +
                 '<label class="field"><span>Administratorens e-mail</span><input type="email" name="admin_email" required></label></div>' +
                 '<span class="muted small">Klubbens tabeller oprettes i databasen med præfikset <code>' + esc(data.table_prefix) + '&lt;subdomæne&gt;_</code>.' +
-                (data.certs.enabled ? ' Et SSL-certifikat til subdomænet bestilles automatisk og er klar efter et par minutter.' : '') + '</span>' +
+                (webhotel() ? ' Bagefter skal subdomænet og HTTPS sættes op hos Simply – vejledningen står under <em>Subdomæner og HTTPS</em>.' :
+                    (data.certs.enabled ? ' Et SSL-certifikat til subdomænet bestilles automatisk og er klar efter et par minutter.' : '')) + '</span>' +
                 '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Opret</button></div></form>');
             var f = $m.find('form')[0];
             $(f.name).on('input', function () {
@@ -173,7 +218,8 @@ $(function () {
                 return;
             }
             A.api(act === 'cert-remove' ? 'cert_remove' : 'cert_request', { hostname: host }).done(function () {
-                A.toast(act === 'cert-remove' ? 'Certifikatet fjernes ved næste kørsel' : 'Certifikatet hentes ved næste kørsel af certifikatjobbet', 'success');
+                A.toast(webhotel() ? (act === 'cert-remove' ? 'Værtsnavnet fjernes fra listen ved næste tjek' : 'Tjekkes ved næste kørsel af bin/certs.php') :
+                    (act === 'cert-remove' ? 'Certifikatet fjernes ved næste kørsel' : 'Certifikatet hentes ved næste kørsel af certifikatjobbet'), 'success');
                 load();
             });
         } else if (act === 'support') {
@@ -236,7 +282,7 @@ $(function () {
             i = inst(el);
             var c = prompt('Slet ' + i.name + ' OG ALLE KLUBBENS DATA (tabellerne ' + i.table_prefix + '*)? Det kan ikke fortrydes.\n\nSkriv subdomænet (' + i.slug + ') for at bekræfte:');
             if (c === null) return;
-            A.api('installation_delete', { installation_id: i.id, confirm: c }).done(function () { A.toast('Installationen er slettet', 'success'); load(); });
+            A.api('installation_delete', { installation_id: i.id, confirm: c }).done(function () { A.toast(webhotel() ? 'Installationen er slettet. Husk at slette subdomænet ' + i.slug + ' hos Simply.' : 'Installationen er slettet', 'success'); load(); });
         } else if (act === 'end') {
             if (!confirm('Afslut support-adgangen?')) return;
             A.api('support_end', { grant_id: +$(el).closest('tr').data('grant') }).done(load);

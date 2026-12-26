@@ -19,6 +19,7 @@ Fra en demo-klub med opdigtede medlemmer.
 | ![Min konto](docs/screenshots/10-min-konto.png) **Min konto** – passkeys og backup-koder | ![Indstillinger](docs/screenshots/11-indstillinger.png) **Indstillinger** – bemandingstjek og Facebook |
 | ![Log ind](docs/screenshots/01-log-ind.png) **Log ind** | ![Kontrolpanel](docs/screenshots/14-kontrolpanel.png) **Det globale kontrolpanel** – klubber, SSL-certifikater og support |
 | ![Mobil forside](docs/screenshots/12-mobil-forside.png) **På mobilen** – forsiden | ![Mobil vagt](docs/screenshots/13-mobil-vagt.png) **På mobilen** – et fast kursus |
+| ![Subdomæner og HTTPS](docs/screenshots/15-webhotel-subdomaener.png) **Simply-webhotel** – vejledning og tjek af subdomæner og HTTPS pr. klub | |
 
 ## Brugere og roller
 | Rolle | Kan |
@@ -217,8 +218,31 @@ Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun é
 ```
 Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker.
 
-### SSL-certifikater (Let's Encrypt via Simply.com)
-Når en klub oprettes, bestilles et certifikat til `<siteID>.klatretech.dk` automatisk (og ét til `control.klatretech.dk`). Valideringen sker via DNS (dns-01): klatremusen opretter TXT-posten `_acme-challenge.<værtsnavn>` gennem Simply.com's API, Let's Encrypt tjekker den, og posten slettes igen. Det er en PHP-udgave af [certbot-dns-simply](https://github.com/JohNan/certbot-dns-simply) med en indbygget ACME-klient, så certbot ikke skal installeres. Certifikaterne fornyes automatisk 30 dage før udløb.
+### Simply.com-webhotel (standard: `CERT_MODE = 'webhotel'`)
+På et almindeligt webhotel styrer Simply selv webserveren og certifikaterne, og Simply's API kan hverken oprette subdomæner eller lægge certifikater op (det kan kun liste subdomænerne). Derfor:
+
+1. **Placering:** læg klatremusen i `public_html/musen` (fx `git clone … public_html/musen` via SSH). `.htaccess` virker uden ændringer.
+2. **Database:** brug webhotellets MySQL-database i `DB_*`.
+3. **For hver klub (og én gang for kontrolpanelet)** i Simply's kontrolpanel:
+   - *Website › Subdomæner:* opret subdomænet (fx `ojkk`) med mappen `/public_html`, så alle subdomæner viser den samme mappe og dermed `/musen/`. Mappen kan ikke ændres bagefter.
+   - *Website › HTTPS-beskyttelse:* vælg *Let's Encrypt DV-certifikat* for `ojkk.klatretech.dk`, og slå *Tvunget HTTPS* til. Simply fornyer selv certifikatet.
+4. **Kontrolpanelet** viser under *Subdomæner og HTTPS* præcis, hvad der mangler for hver klub, og tjekker, at subdomænet findes og peger på den rigtige mappe (via Simply's API) og at HTTPS virker. Det advarer, hvis et certifikat udløber inden for 14 dage.
+5. **I `config.local.php`:**
+   ```php
+   const WEBHOTEL_FOLDER = '/public_html';   // mappen alle subdomæner skal pege på
+   const SIMPLY_API_KEY  = '…';              // valgfri; en nøgle med kun læseadgang er nok
+   ```
+6. **Cron via SSH** (`crontab -e`), fx:
+   ```
+   */5 * * * *  php ~/public_html/musen/bin/certs.php run >> ~/certs.log 2>&1
+   17 * * * *   php ~/public_html/musen/bin/cron.php >> ~/cron.log 2>&1
+   ```
+   (Stierne afhænger af webhotellet – tjek med `pwd` efter SSH-login.)
+
+Når en klub slettes, fjernes den fra listen, men subdomænet skal slettes i hånden hos Simply.
+
+### Egen server: SSL-certifikater fra Let's Encrypt (`CERT_MODE = 'server'`)
+Har du din egen server med root-adgang, kan klatremusen selv hente certifikaterne. Når en klub oprettes, bestilles et certifikat til `<siteID>.klatretech.dk` automatisk (og ét til `control.klatretech.dk`). Valideringen sker via DNS (dns-01): klatremusen opretter TXT-posten `_acme-challenge.<værtsnavn>` gennem Simply.com's API, Let's Encrypt tjekker den, og posten slettes igen. Det er en PHP-udgave af [certbot-dns-simply](https://github.com/JohNan/certbot-dns-simply) med en indbygget ACME-klient, så certbot ikke skal installeres. Certifikaterne fornyes automatisk 30 dage før udløb.
 
 I kontrolpanelet ser du under **SSL-certifikater** status, udløb og eventuelle fejl, og du kan forny et certifikat, prøve igen efter en fejl og tilføje certifikater til andre værtsnavne under hoveddomænet (fx til andre systemer). Slettes en klub, fjernes dens certifikat også. Fejlede forsøg gentages med stigende pause (15 min → højst et døgn), så Let's Encrypts grænser ikke rammes.
 
@@ -226,6 +250,7 @@ I kontrolpanelet ser du under **SSL-certifikater** status, udløb og eventuelle 
 1. Opret en API-nøgle hos Simply.com (**Konto → API-nøgler**).
 2. I `config.local.php`:
    ```php
+   const CERT_MODE           = 'server';
    const SIMPLY_API_KEY      = '…';
    const ACME_EMAIL          = 'dig@example.dk';      // Let's Encrypt skriver hertil, hvis et certifikat ikke bliver fornyet
    const CERT_DIR            = '/var/lib/klatremusen/certs';

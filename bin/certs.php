@@ -2,9 +2,11 @@
 declare(strict_types=1);
 
 /*
- * SSL-certifikater (Let's Encrypt via Simply.com DNS). Kan ikke køres via webserveren.
+ * Subdomæner og HTTPS. Kan ikke køres via webserveren.
+ *   CERT_MODE 'webhotel': tjek, at subdomænerne findes hos Simply og at HTTPS virker (cron, fx hvert 5. minut).
+ *   CERT_MODE 'server':   hent certifikater fra Let's Encrypt via Simply.com DNS (cron, hvert minut).
  *
- *   php bin/certs.php run [<værtsnavn>]   – hent bestilte, forny udløbende og fjern slettede (cron, hvert minut)
+ *   php bin/certs.php run [<værtsnavn>]   – tjek / hent, forny og fjern
  *   php bin/certs.php list                – vis certifikaterne
  *   php bin/certs.php add <værtsnavn>     – bestil et certifikat til et andet <navn>.MAIN_DOMAIN
  *   php bin/certs.php renew <værtsnavn>   – forny nu (også et gyldigt certifikat)
@@ -65,7 +67,7 @@ try {
             break;
 
         case 'vhosts':
-            if (CERT_VHOST_DIR === '') {
+            if (cert_mode() !== 'server' || CERT_VHOST_DIR === '') {
                 fail('CERT_VHOST_DIR er ikke sat');
             }
             foreach (control_db()->query("SELECT hostname FROM certificates WHERE status = 'valid'") as $c) {

@@ -37,16 +37,22 @@ defined('DB_PASS') || define('DB_PASS', '');
 defined('TABLE_PREFIX') || define('TABLE_PREFIX', 'klatremusen_');
 
 /*
- * SSL-certifikater fra Let's Encrypt til <siteID>.MAIN_DOMAIN og kontrolpanelet, valideret via DNS
- * (dns-01) med Simply.com's API. Slået til, når SIMPLY_API_KEY er sat. Certifikaterne hentes af
- * bin/certs.php, som cron kører hvert minut (se readme.md).
+ * Subdomæner og HTTPS (se readme.md). bin/certs.php køres af cron.
+ *   'webhotel': almindeligt Simply.com-webhotel. Subdomæner og Let's Encrypt sættes op i Simply's
+ *               kontrolpanel (det kan API'et ikke); klatremusen viser vejledningen og tjekker, at
+ *               subdomænet findes (via API'et, hvis SIMPLY_API_KEY er sat) og at HTTPS virker.
+ *   'server':   egen server med root. klatremusen henter selv certifikater fra Let's Encrypt via
+ *               DNS (dns-01) med Simply.com's API, skriver Apache-vhosts og genindlæser webserveren.
  */
+defined('CERT_MODE') || define('CERT_MODE', 'webhotel');
+defined('WEBHOTEL_FOLDER') || define('WEBHOTEL_FOLDER', '');      // fx '/public_html': mappen alle subdomæner skal pege på
+defined('CERT_CHECK_PORT') || define('CERT_CHECK_PORT', 443);
 defined('SIMPLY_API_KEY') || define('SIMPLY_API_KEY', '');        // Simply.com: Konto → API-nøgler
 defined('SIMPLY_API_URL') || define('SIMPLY_API_URL', 'https://api.simply.com/2');
 defined('ACME_DIRECTORY') || define('ACME_DIRECTORY', 'https://acme-v02.api.letsencrypt.org/directory');
 // Test: 'https://acme-staging-v02.api.letsencrypt.org/directory' (ikke-betroede certifikater, høje grænser)
 defined('ACME_EMAIL') || define('ACME_EMAIL', '');                // Let's Encrypt skriver hertil om problemer
-defined('ACME_CA_FILE') || define('ACME_CA_FILE', '');            // kun til test mod en lokal ACME-server
+defined('ACME_CA_FILE') || define('ACME_CA_FILE', '');            // kun til test: ekstra CA for ACME-server og HTTPS-tjek
 defined('CERT_DIR') || define('CERT_DIR', '/var/lib/klatremusen/certs');   // live/<værtsnavn>/fullchain.pem + privkey.pem
 defined('CERT_VHOST_DIR') || define('CERT_VHOST_DIR', '');        // Apache: skriv <værtsnavn>.conf hertil ('' = nej)
 defined('CERT_VHOST_INCLUDE') || define('CERT_VHOST_INCLUDE', '/etc/apache2/klatretech-common.conf');
