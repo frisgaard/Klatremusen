@@ -6,6 +6,20 @@ Skrevet i PHP (8.1+) med MySQL/MariaDB og jQuery. Ingen build-step og ingen Comp
 opretter klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatretech.dk/musen/`) og sine
 egne tabeller i den fælles database. En klub kan aldrig se en anden klubs data.
 
+
+## Skærmbilleder
+Fra en demo-klub med opdigtede medlemmer.
+
+| | |
+|---|---|
+| ![Forside](docs/screenshots/02-forside.png) **Forsiden** – dine afstemninger, svarfrister og tildelingsdatoer | ![Afstemning](docs/screenshots/03-afstemning-arrangoer.png) **Afstemning set af arrangøren** – svar, bemanding (instruktører og føl) og tildeling |
+| ![Stem](docs/screenshots/04-afstemning-stem.png) **Afstemning set af et medlem** – klik ja/nej pr. dato | ![Opret](docs/screenshots/05-opret-afstemning.png) **Opret afstemning** – forslag til datoer eller fast kursus i en vagtplan |
+| ![Vagtplaner](docs/screenshots/06-vagtplaner.png) **Vagtplaner** – måneder og halvår med tilknyttede kurser | ![Kurser](docs/screenshots/07-kurser.png) **Kurser** – tidsrum, krævet niveau, antal instruktører og føl |
+| ![Niveauer](docs/screenshots/08-niveauer.png) **Instruktørniveauer** – hierarkiske | ![Brugere](docs/screenshots/09-brugere.png) **Brugere** – invitationer, roller, niveauer og føl |
+| ![Min konto](docs/screenshots/10-min-konto.png) **Min konto** – passkeys og backup-koder | ![Indstillinger](docs/screenshots/11-indstillinger.png) **Indstillinger** – bemandingstjek og Facebook |
+| ![Log ind](docs/screenshots/01-log-ind.png) **Log ind** | ![Kontrolpanel](docs/screenshots/14-kontrolpanel.png) **Det globale kontrolpanel** – klubber, SSL-certifikater og support |
+| ![Mobil forside](docs/screenshots/12-mobil-forside.png) **På mobilen** – forsiden | ![Mobil vagt](docs/screenshots/13-mobil-vagt.png) **På mobilen** – et fast kursus |
+
 ## Brugere og roller
 | Rolle | Kan |
 |---|---|
