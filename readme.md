@@ -1,6 +1,6 @@
 # klatremusen – en simpel, selvhostet Doodle-erstatning
 
-Skrevet i PHP (8.1+) med MySQL/MariaDB og jQuery. Ingen build-step og ingen Composer.
+Skrevet i PHP (8.1–8.5) med MySQL/MariaDB og jQuery. Ingen build-step og ingen Composer.
 
 Én installation kan køre mange klubber: et **globalt kontrolpanel** på `control.klatretech.dk/musen/`
 opretter klubberne, og hver klub får sit eget subdomæne (`<siteID>.klatretech.dk/musen/`) og sine

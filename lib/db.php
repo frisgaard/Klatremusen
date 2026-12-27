@@ -67,6 +67,12 @@ class KmPDO extends PDO
 }
 
 /** Ny forbindelse til databasen med et bestemt tabelpræfiks */
+/** PHP 8.4+ har Pdo\Mysql::ATTR_FOUND_ROWS; PDO::MYSQL_ATTR_FOUND_ROWS er forældet fra 8.5 */
+function km_mysql_found_rows_attr(): int
+{
+    return class_exists(\Pdo\Mysql::class, false) ? \Pdo\Mysql::ATTR_FOUND_ROWS : PDO::MYSQL_ATTR_FOUND_ROWS;
+}
+
 function km_connect(string $prefix, array $tables): KmPDO
 {
     if (DB_NAME === '' || DB_USER === '') {
@@ -80,7 +86,7 @@ function km_connect(string $prefix, array $tables): KmPDO
         PDO::ATTR_EMULATE_PREPARES   => false,
         PDO::ATTR_STRINGIFY_FETCHES  => false,
         // rowCount() tæller fundne rækker (som SQLite), ikke kun dem der faktisk blev ændret
-        PDO::MYSQL_ATTR_FOUND_ROWS   => true,
+        km_mysql_found_rows_attr()   => true,
     ], $prefix, $tables);
     $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
     $pdo->exec("SET time_zone = '+00:00'");
