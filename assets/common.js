@@ -63,9 +63,17 @@ window.klatremusen = (function ($) {
                 contentType: 'application/json; charset=utf-8', data: JSON.stringify(payload || {}),
                 headers: { 'X-CSRF-Token': csrf }
             };
+        // Med APP_DEBUG sender serveren detaljer om fejl og PHP-advarsler med – vis dem i konsollen
+        function debug(r) {
+            if (r && (r.debug || r.warnings || r.debug_output)) {
+                console.warn('[klatremusen] ' + action, r.debug || '', r.warnings || '', r.debug_output || '');
+            }
+        }
         return $.ajax(req).then(function (r) {
+            debug(r);
             return r;
         }, function (xhr) {
+            debug(xhr.responseJSON);
             var msg = (xhr.responseJSON && xhr.responseJSON.error) || 'Kunne ikke kontakte serveren. Prøv igen.';
             toast(msg, 'error');
             if (xhr.status === 401) setTimeout(function () { location.reload(); }, 1500);

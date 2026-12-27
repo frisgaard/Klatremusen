@@ -82,7 +82,7 @@ if (isset($_GET['api'])) {
     } catch (Throwable $e) {
         error_log('[klatremusen] support: ' . $e);
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Der opstod en serverfejl.'], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok' => false, 'error' => km_server_error_message($e, 'Der opstod en serverfejl.')], JSON_UNESCAPED_UNICODE);
     }
     exit;
 }

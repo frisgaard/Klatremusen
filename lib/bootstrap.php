@@ -6,6 +6,7 @@ if (is_file(__DIR__ . '/../config.local.php')) {
     require_once __DIR__ . '/../config.local.php';
 }
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/errors.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/tenant.php';
 

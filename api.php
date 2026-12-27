@@ -2,9 +2,9 @@
 declare(strict_types=1);
 
 // Advarsler og fejl må aldrig blandes ind i JSON-svaret (så ville browseren vise
-// "Kunne ikke kontakte serveren"). De skrives i serverens fejllog i stedet.
+// "Kunne ikke kontakte serveren"). De skrives i fejlloggen – og med APP_DEBUG i feltet "debug".
+const KM_JSON_API = true;
 ini_set('display_errors', '0');
-ini_set('log_errors', '1');
 ob_start();
 register_shutdown_function(static function (): void {
     $err = error_get_last();
@@ -16,11 +16,15 @@ register_shutdown_function(static function (): void {
             http_response_code(500);
             header('Content-Type: application/json; charset=utf-8');
         }
-        echo '{"ok":false,"error":"Der opstod en serverfejl. Prøv igen."}';
+        $debug = defined('APP_DEBUG') && APP_DEBUG;
+        echo json_encode(['ok' => false, 'error' => $debug ? 'Serverfejl: ' . $err['message'] . ' (' . basename($err['file']) . ':' . $err['line'] . ')'
+            : 'Der opstod en serverfejl. Prøv igen.'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 });
 
 require __DIR__ . '/lib/bootstrap.php';
+ini_set('display_errors', '0');   // errors.php slår det til med APP_DEBUG – aldrig midt i JSON
+km_collect_warnings();
 require __DIR__ . '/lib/webauthn.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -111,7 +115,7 @@ try {
 } catch (Throwable $e) {
     error_log('[klatremusen] ' . $e);
     http_response_code(500);
-    api_respond(['ok' => false, 'error' => 'Der opstod en serverfejl. Prøv igen.']);
+    api_respond(['ok' => false, 'error' => km_server_error_message($e)] + km_debug_fields($e));
 }
 
 /**
@@ -126,7 +130,11 @@ function api_respond(array $data): void
     }
     if (trim($stray) !== '') {
         error_log('[klatremusen] uventet output i API-svar: ' . substr($stray, 0, 500));
+        if (APP_DEBUG) {
+            $data['debug_output'] = mb_substr(trim($stray), 0, 4000);   // fx PHP-advarsler
+        }
     }
+    $data += km_debug_fields();
     $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($json === false) {
         error_log('[klatremusen] json_encode fejlede: ' . json_last_error_msg());

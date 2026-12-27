@@ -4,9 +4,11 @@ declare(strict_types=1);
 /* JSON-API for det globale kontrolpanel. Kun globale administratorer med bekræftet passkey. */
 
 const KM_CONTROL_PAGE = true;
-ini_set('display_errors', '0');
+const KM_JSON_API = true;
 ob_start();
 require __DIR__ . '/../lib/bootstrap.php';
+ini_set('display_errors', '0');   // aldrig midt i JSON-svaret
+km_collect_warnings();
 require __DIR__ . '/../lib/control_auth.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -27,6 +29,7 @@ function out(array $data, int $code = 200): never
         ob_end_clean();
     }
     http_response_code($code);
+    $data += km_debug_fields();
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
@@ -85,7 +88,7 @@ try {
     out(['ok' => false, 'error' => $e->getMessage()], $e->getCode());
 } catch (Throwable $e) {
     error_log('[klatremusen] control: ' . $e);
-    out(['ok' => false, 'error' => 'Der opstod en serverfejl: ' . $e->getMessage()], 500);
+    out(['ok' => false, 'error' => km_server_error_message($e)] + km_debug_fields($e), 500);
 }
 
 /* --------------------------------------------------------------- login og passkeys */

@@ -218,6 +218,16 @@ Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun é
 ```
 Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker. Kan dit webhotel kun køre cron via en URL, så brug cron-URL'en (se *Simply.com-webhotel*).
 
+### Fejlsøgning og fejllog
+I `config.local.php`:
+```php
+const APP_DEBUG      = false;                          // true = vis fejl og detaljer (kun midlertidigt)
+const ERROR_LOG_FILE = __DIR__ . '/data/error.log';    // '' = webserverens egen PHP-log
+```
+- **`APP_DEBUG = false`** (drift): PHP-fejl og advarsler vises aldrig for brugerne – også selvom webhotellet har `display_errors` slået til. En serverfejl giver en kort besked („Der opstod en fejl“) og skrives i fejlloggen.
+- **`APP_DEBUG = true`** (fejlsøgning): PHP-advarsler vises på siderne, og en serverfejl viser fejlbesked, fil, linje og stakspor. API-svarene får felterne `debug` og `warnings`, som også skrives i browserens konsol (F12). Detaljerne kan afsløre stier, SQL og data, så slå det fra igen, når fejlen er fundet.
+- **`ERROR_LOG_FILE`**: alle fejl, advarsler og `[klatremusen]`-beskeder skrives hertil. `data/` kan ikke hentes udefra. Kommandolinjen og cron skriver desuden fejl på stderr.
+
 ### Simply.com-webhotel (standard: `CERT_MODE = 'webhotel'`)
 På et almindeligt webhotel styrer Simply selv webserveren og certifikaterne, og Simply's API kan hverken oprette subdomæner eller lægge certifikater op (det kan kun liste subdomænerne). Derfor:
 
@@ -347,6 +357,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `lib/legacy_sqlite.php` | Den gamle SQLite-udgaves migreringer (kun til import) |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
 | `lib/shifts.php` | Afbud, overtagelse af vagter og bemandingstjek (Facebook/mail) |
+| `lib/errors.php` | Fejlvisning og fejllog (APP_DEBUG, ERROR_LOG_FILE) |
 | `bin/cron.php` | Bemandingstjekket, køres af cron |
 | `control/cron.php` | Cron via URL (`/musen/cron?key=…` på kontrolpanelets adresse) til webhoteller uden crontab |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |

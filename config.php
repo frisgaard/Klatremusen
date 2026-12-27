@@ -44,6 +44,12 @@ defined('TABLE_PREFIX') || define('TABLE_PREFIX', 'klatremusen_');
  *   'server':   egen server med root. klatremusen henter selv certifikater fra Let's Encrypt via
  *               DNS (dns-01) med Simply.com's API, skriver Apache-vhosts og genindlæser webserveren.
  */
+// Fejlsøgning: true = vis PHP-fejl og detaljer om serverfejl i browseren og API-svar.
+// Kun midlertidigt – detaljerne kan afsløre stier, SQL og data. false i drift.
+defined('APP_DEBUG') || define('APP_DEBUG', false);
+// Fejllog: '' = webserverens/PHP's egen log; ellers en fil, fx __DIR__ . '/data/error.log' (data/ kan ikke hentes udefra)
+defined('ERROR_LOG_FILE') || define('ERROR_LOG_FILE', '');
+
 defined('CERT_MODE') || define('CERT_MODE', 'webhotel');
 // Cron via URL (fx Simply's cronsystem): https://control.MAIN_DOMAIN/musen/cron?key=CRON_KEY
 // Tom = slået fra. Lav en lang tilfældig nøgle: php -r "echo bin2hex(random_bytes(24));"

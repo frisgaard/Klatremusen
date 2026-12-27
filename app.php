@@ -16,6 +16,7 @@ if (is_file(__DIR__ . '/config.local.php')) {
     require_once __DIR__ . '/config.local.php';
 }
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/lib/errors.php';
 
 const TENANT_PAGES = ['index', 'poll', 'new', 'api', 'export', 'login', 'logout', 'accept', 'setup', 'account', 'users',
     'levels', 'categories', 'schedules', 'settings', 'support'];
