@@ -97,7 +97,12 @@ form_error($error);
         </label>
         <button type="submit" class="btn btn-primary btn-block">Log ind</button>
     </form>
-    <p class="muted small center">Har du glemt din adgangskode? Kontakt en administrator, så får du et nyt link.</p>
+    <p class="muted small center"><a href="forgot">Glemt adgangskode?</a></p>
+    <div id="passkey-login" class="passkey-login" data-next="<?= h($next) ?>">
+        <div class="or-line"><span>eller</span></div>
+        <button type="button" class="btn btn-block" id="use-passkey">🔑 Log ind med passkey</button>
+        <p class="muted small center" id="passkey-status">Uden adgangskode – med fingeraftryk, ansigt eller PIN på din enhed eller sikkerhedsnøgle.</p>
+    </div>
 </section>
 <?php
-page_footer();
+page_footer(['login.js']);

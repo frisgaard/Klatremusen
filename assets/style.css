@@ -226,6 +226,9 @@ tr:hover .row-tools .icon-btn { opacity: 1; }
 .backup-details { margin: 18px 0 8px; }
 .backup-details summary { cursor: pointer; color: var(--primary); font-size: .92rem; }
 .backup-details form { margin-top: 12px; }
+.or-line { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: var(--muted); font-size: .85rem; }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.passkey-login .muted { margin-top: 8px; }
 .hero-left { text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .hero-left p { margin: 0; }
 .table-scroll { overflow-x: auto; }

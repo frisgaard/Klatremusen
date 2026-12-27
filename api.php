@@ -53,6 +53,8 @@ const ACTIONS = [
     'codes_regenerate' => 'ok',
     // andet login-trin
     'mfa_options' => 'verify', 'mfa_verify_key' => 'verify', 'mfa_verify_code' => 'verify',
+    // login med passkey alene (uden adgangskode)
+    'passkey_login_options' => 'guest', 'passkey_login' => 'guest',
     // brugeradministration (kun administratorer)
     'users_list' => 'admin', 'invite_user' => 'admin', 'invite_renew' => 'admin', 'invite_revoke' => 'admin',
     'user_update' => 'admin', 'user_delete' => 'admin', 'user_reset_password' => 'admin', 'user_reset_mfa' => 'admin',
@@ -89,6 +91,7 @@ try {
         'staff'  => $state === 'ok' && is_staff($user),
         'verify' => $state === 'verify',
         'enroll' => $state === 'ok' || $state === 'enroll',
+        'guest'  => true,
     };
     if (!$allowed) {
         if ($state === 'none') {
@@ -1690,9 +1693,6 @@ function action_account_password(array $in, array $user): array
 
 function action_key_register_options(array $in, array $user): array
 {
-    if (!role_requires_mfa($user['role']) && user_key_count((int)$user['id']) === 0) {
-        throw new ApiError('Sikkerhedsnøgler bruges kun af administratorer og koordinatorer.', 403);
-    }
     return ['publicKey' => wa_create_args($user)->publicKey];
 }
 
@@ -1702,7 +1702,8 @@ function action_key_register(array $in, array $user): array
     $first = user_key_count((int)$user['id']) === 0;
     wa_finish_create($user, $in, $name);
     $codes = null;
-    if ($first || backup_codes_left((int)$user['id']) === 0) {
+    // Backup-koder er reserven for dem, der skal bruge nøglen som andet login-trin
+    if (role_requires_mfa($user['role']) && ($first || backup_codes_left((int)$user['id']) === 0)) {
         $codes = generate_backup_codes((int)$user['id']);
     }
     if (auth_state($user) !== 'ok') {
@@ -1759,6 +1760,33 @@ function action_mfa_verify_key(array $in, array $user): array
     }
     mark_mfa_done();
     return [];
+}
+
+/** Login med passkey alene: udfordring uden liste over nøgler */
+function action_passkey_login_options(array $in, ?array $user): array
+{
+    if (too_many_failures('passkey-ip:' . client_ip(), 30)) {
+        throw new ApiError('For mange mislykkede forsøg. Vent 15 minutter og prøv igen.', 429);
+    }
+    return ['publicKey' => wa_login_args()->publicKey];
+}
+
+/** Login med passkey alene. Nøglen har bekræftet brugeren (PIN/biometri), så det tæller som fuldt login. */
+function action_passkey_login(array $in, ?array $user): array
+{
+    if (too_many_failures('passkey-ip:' . client_ip(), 30)) {
+        throw new ApiError('For mange mislykkede forsøg. Vent 15 minutter og prøv igen.', 429);
+    }
+    try {
+        $u = wa_finish_login($in);
+    } catch (ApiError $e) {
+        record_failure('passkey-ip:' . client_ip());
+        throw $e;
+    }
+    login_user($u, true);
+    $next = safe_next($_SESSION['login_next'] ?? '');
+    unset($_SESSION['login_next']);
+    return ['next' => $next, 'name' => $u['name']];
 }
 
 function action_mfa_verify_code(array $in, array $user): array

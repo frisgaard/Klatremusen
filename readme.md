@@ -31,6 +31,8 @@ Fra en demo-klub med opdigtede medlemmer.
 - Kun **administratorer** kan invitere brugere og ændre andre brugeres rolle, navn og e-mail. De kan også sende links til ny adgangskode, nulstille sikkerhedsnøgler og slette brugere.
 - Man kan **ikke slette sig selv** eller ændre sin egen rolle, og **den sidste administrator** kan hverken slettes eller degraderes.
 - **Administratorer og koordinatorer skal bruge to-faktor-login:** adgangskode + **FIDO2/WebAuthn-sikkerhedsnøgle** (YubiKey, Windows Hello, Touch ID eller en passkey på telefonen). De får desuden **10 backup-koder**, som hver kun virker én gang. Første nøgle registreres ved første login. Indtil da har kontoen kun adgang til siden "Min konto".
+- **Login med passkey alene:** alle brugere kan registrere passkeys under *Min konto* og derefter trykke **🔑 Log ind med passkey** på login-siden – uden e-mail og adgangskode. Passkeyen skal bekræfte brugeren med fingeraftryk, ansigt eller PIN (*user verification*), så den i sig selv er to faktorer (noget man har + noget man er/ved) og giver også administratorer og koordinatorer fuldt login. En nøgle uden PIN/biometri kan stadig bruges som andet trin efter adgangskoden. Almindelige brugere kan fjerne alle deres passkeys og bruge adgangskode; backup-koder får kun administratorer og koordinatorer
+- **Glemt adgangskode** (`forgot.php`): brugeren skriver sin e-mail og får et link (gyldigt i 24 timer, kan bruges én gang; et nyt link gør det forrige ugyldigt). Svaret er det samme, uanset om e-mailen findes, og der sendes højst 3 links pr. e-mail og 10 pr. IP-adresse pr. kvarter. Ny adgangskode logger brugeren ud på andre enheder, og administratorer og koordinatorer skal stadig bekræfte med nøgle eller backup-kode. Kontrolpanelets globale administratorer bruger stadig `bin/control.php`
 - **Invitationer** gælder i 7 dage og kan kun bruges én gang. Er `MAIL_FROM` sat (i `config.local.php`), sendes de som e-mail. Ellers får administratoren et link, der kan kopieres.
 - Når en brugers rolle eller adgangskode ændres, eller nøglerne nulstilles, bliver brugeren logget ud på alle enheder.
 - Login er beskyttet mod gætteforsøg (8 forkerte forsøg pr. konto pr. 15 minutter).
@@ -372,6 +374,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `lib/errors.php` | Fejlvisning og fejllog (APP_DEBUG, ERROR_LOG_FILE) |
 | `bin/cron.php` | Bemandingstjekket, køres af cron |
 | `control/cron.php` | Cron via URL (`/musen/cron?key=…` på kontrolpanelets adresse) til webhoteller uden crontab |
+| `forgot.php` | Glemt adgangskode: link til ny adgangskode på mail |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
 | `login.php`, `accept.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode |
 | `users.php` / `assets/users.js` | Brugeradministration |

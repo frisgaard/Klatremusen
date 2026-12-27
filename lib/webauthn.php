@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 /*
  * FIDO2 / WebAuthn via lbuchs/WebAuthn (MIT, ligger i lib/vendor/webauthn).
- * Sikkerhedsnøgler bruges som andet login-trin for administratorer og koordinatorer.
+ * Sikkerhedsnøgler/passkeys bruges som andet login-trin for administratorer og koordinatorer – og
+ * alle brugere kan logge ind med en passkey alene (uden adgangskode), når nøglen bekræfter
+ * brugeren med PIN eller biometri (user verification). Det er i sig selv to faktorer.
  */
 
 require_once __DIR__ . '/vendor/webauthn/webauthn.php';
@@ -87,7 +89,7 @@ function wa_create_args(array $user): object
         $user['email'],
         $user['name'],
         120,
-        false,       // resident key ikke nødvendig – nøglen er andet trin efter adgangskoden
+        'preferred', // gem nøglen på enheden (passkey), så den kan bruges til login uden adgangskode
         'preferred',
         null,        // både USB/NFC-nøgler og indbyggede (Touch ID, Windows Hello, passkeys)
         $exclude
@@ -130,6 +132,55 @@ function wa_get_args(array $user): object
     $args = $w->getGetArgs($ids, 120, true, true, true, true, true, 'preferred');
     wa_store_challenge('get', $w->getChallenge());
     return $args;
+}
+
+/** Login med passkey alene: ingen liste over nøgler – browseren viser de passkeys, der findes */
+function wa_login_args(): object
+{
+    $w = wa();
+    $args = $w->getGetArgs([], 120, true, true, true, true, true, 'required');
+    wa_store_challenge('login', $w->getChallenge());
+    return $args;
+}
+
+/** Bekræft et passkey-login og returnér brugeren. Kræver PIN/biometri på nøglen. */
+function wa_finish_login(array $in): array
+{
+    $challenge = wa_take_challenge('login');
+    $st = db()->prepare('SELECT * FROM webauthn_credentials WHERE credential_id = ?');
+    $st->execute([(string)($in['id'] ?? '')]);
+    $cred = $st->fetch();
+    if (!$cred) {
+        throw new ApiError('Passkeyen er ikke registreret her. Log ind med adgangskode, og tilføj den under "Min konto".', 403);
+    }
+    $handle = (string)($in['userHandle'] ?? '');
+    if ($handle !== '' && !hash_equals(hash('sha256', 'klatremusen-user-' . $cred['user_id'], true), b64url_decode($handle))) {
+        throw new ApiError('Passkeyen passer ikke til kontoen.', 403);
+    }
+    $clientDataJSON = b64url_decode((string)($in['clientDataJSON'] ?? ''));
+    wa_check_client_data($clientDataJSON);
+    $authData = b64url_decode((string)($in['authenticatorData'] ?? ''));
+    // Bit 2 (UV) i flag-byten: nøglen har bekræftet brugeren med PIN eller biometri
+    if (strlen($authData) < 33 || (ord($authData[32]) & 0x04) === 0) {
+        throw new ApiError('Nøglen bekræftede ikke, at det er dig (PIN eller fingeraftryk). Log ind med adgangskode i stedet.', 403);
+    }
+    $w = wa();
+    try {
+        $w->processGet($clientDataJSON, $authData, b64url_decode((string)($in['signature'] ?? '')), $cred['public_key'],
+            $challenge, (int)$cred['sign_count'], true, true);
+    } catch (Throwable $e) {
+        error_log('[klatremusen] webauthn login: ' . $e->getMessage());
+        throw new ApiError('Passkeyen kunne ikke bekræftes.', 403);
+    }
+    db()->prepare('UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ? WHERE id = ?')
+        ->execute([(int)($w->getSignatureCounter() ?? $cred['sign_count']), now(), $cred['id']]);
+    $st = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $st->execute([$cred['user_id']]);
+    $u = $st->fetch();
+    if (!$u) {
+        throw new ApiError('Kontoen findes ikke længere.', 403);
+    }
+    return $u;
 }
 
 function wa_finish_get(array $user, array $in): void

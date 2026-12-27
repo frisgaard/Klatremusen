@@ -1,3 +1,27 @@
+/* Login med passkey alene */
+$(function () {
+    'use strict';
+    var A = window.klatremusen;
+    var $box = $('#passkey-login');
+    if (!$box.length) return;
+    if (!A.webauthnSupported()) { $box.hide(); return; }
+    var $status = $('#passkey-status');
+    $('#use-passkey').on('click', function () {
+        var $btn = $(this).prop('disabled', true);
+        $status.text('Følg anvisningen fra din browser eller sikkerhedsnøgle…');
+        A.api('passkey_login_options', {}).then(function (r) {
+            return A.webauthnGet(r.publicKey);
+        }).then(function (assertion) {
+            return A.api('passkey_login', assertion);
+        }).done(function (r) {
+            location.href = r.next || './';
+        }).fail(function (err) {
+            $status.text(typeof err === 'string' ? err : A.webauthnError(err));
+            $btn.prop('disabled', false);
+        });
+    });
+});
+
 /* Andet login-trin: FIDO2-sikkerhedsnøgle eller backup-kode */
 $(function () {
     'use strict';

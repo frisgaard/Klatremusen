@@ -19,7 +19,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/lib/errors.php';
 
 const TENANT_PAGES = ['index', 'poll', 'new', 'api', 'export', 'login', 'logout', 'accept', 'setup', 'account', 'users',
-    'levels', 'categories', 'schedules', 'settings', 'support', 'prioritize'];
+    'levels', 'categories', 'schedules', 'settings', 'support', 'prioritize', 'forgot'];
 const CONTROL_PAGES = ['index', 'login', 'logout', 'accept', 'api', 'cron'];
 
 function app_not_found(): never

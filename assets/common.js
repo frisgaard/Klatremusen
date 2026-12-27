@@ -182,7 +182,8 @@ window.klatremusen = (function ($) {
                 id: bufToB64url(cred.rawId),
                 clientDataJSON: bufToB64url(cred.response.clientDataJSON),
                 authenticatorData: bufToB64url(cred.response.authenticatorData),
-                signature: bufToB64url(cred.response.signature)
+                signature: bufToB64url(cred.response.signature),
+                userHandle: cred.response.userHandle ? bufToB64url(cred.response.userHandle) : ''
             };
         });
     }

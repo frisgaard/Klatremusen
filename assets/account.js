@@ -45,17 +45,23 @@ $(function () {
             '<div><button type="submit" class="btn">Skift adgangskode</button></div>' +
             '<p class="muted small">Du bliver logget ud på dine andre enheder.</p></form></section>';
 
-        if (data.mfa_required || data.keys.length) {
-            h += '<section class="card"><h2>Sikkerhedsnøgler (FIDO2)</h2>';
+        h += '<section class="card"><h2>Passkeys og sikkerhedsnøgler</h2>' +
+            '<p class="muted">Med en passkey kan du logge ind uden adgangskode – med fingeraftryk, ansigt eller PIN på telefonen, computeren eller en sikkerhedsnøgle (fx YubiKey). ' +
+            (data.mfa_required ? 'Som ' + esc(data.user.role_label.toLowerCase()) + ' bruger du også nøglen som andet trin, når du logger ind med adgangskode.' : 'Du kan stadig logge ind med adgangskode.') + '</p>';
+        if (!data.keys.length) {
+            h += '<p class="muted small">Du har ingen passkeys endnu.</p>';
+        } else {
             h += '<ul class="key-list">' + data.keys.map(function (k) {
                 return '<li><span class="key-icon">🔑</span><div><strong>' + esc(k.name) + '</strong><div class="muted small">Tilføjet ' +
                     A.fmtDateTime(k.created_at) + (k.last_used_at ? ' · sidst brugt ' + A.fmtDateTime(k.last_used_at) : ' · aldrig brugt') +
                     '</div></div><button type="button" class="btn btn-small btn-danger del-key" data-id="' + k.id + '"' +
                     (data.mfa_required && data.keys.length <= 1 ? ' disabled title="Du skal have mindst én nøgle"' : '') + '>Fjern</button></li>';
             }).join('') + '</ul>';
-            h += '<div class="key-add"><input type="text" class="key-name" maxlength="60" placeholder="Navn på nøglen, fx Reservenøgle">' +
-                '<button type="button" class="btn add-key">+ Tilføj nøgle</button></div>' +
-                '<p class="muted small">Tip: Registrér gerne en ekstra nøgle som reserve.</p></section>';
+        }
+        h += '<div class="key-add"><input type="text" class="key-name" maxlength="60" placeholder="Navn, fx Min telefon eller YubiKey">' +
+            '<button type="button" class="btn add-key">+ Tilføj passkey</button></div>' +
+            '<p class="muted small">Tip: Registrér gerne en ekstra som reserve.</p></section>';
+        if (data.mfa_required) {
 
             h += '<section class="card"><h2>Backup-koder</h2><p>Bruges hvis du ikke har din sikkerhedsnøgle ved hånden. Hver kode virker én gang.</p>' +
                 '<p><strong class="' + (data.codes_left <= 3 ? 'warn' : '') + '">' + data.codes_left + ' ubrugte koder tilbage.</strong></p>' +
@@ -94,7 +100,7 @@ $(function () {
         }).then(function (att) {
             return A.api('key_register', $.extend({ name: name }, att));
         }).done(function (r) {
-            A.toast('Sikkerhedsnøglen er registreret', 'success');
+            A.toast('Passkeyen er registreret', 'success');
             var after = function () { if (wasEnroll) location.href = './'; else load(); };
             if (r.codes) showCodes(r.codes, after); else after();
         }).fail(function (err) {
@@ -104,7 +110,7 @@ $(function () {
     });
 
     $app.on('click', '.del-key', function () {
-        if (!confirm('Fjern sikkerhedsnøglen? Den kan derefter ikke bruges til at logge ind.')) return;
+        if (!confirm('Fjern passkeyen? Den kan derefter ikke bruges til at logge ind.')) return;
         A.api('key_delete', { key_id: $(this).data('id') }).done(function () { A.toast('Nøglen er fjernet'); load(); });
     });
 
