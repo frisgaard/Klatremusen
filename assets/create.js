@@ -82,8 +82,18 @@ $(function () {
 
     /* ---------- Fast kursus: én dato og ét tidsrum pr. gang ---------- */
     function dateBounds() {
-        var s = schedule();
-        return { min: s ? (s.start > today ? s.start : today) : today, max: s ? s.end : '' };
+        var s = schedule(), min = today;
+        if (s && s.start > min) min = s.start;
+        if (s && s.assign_date && s.assign_date > min) min = s.assign_date;   // kurset skal ligge efter tildelingen
+        return { min: min, max: s ? s.end : '' };
+    }
+
+    function renderScheduleDeadlines() {
+        var s = schedule(), $i = $('#fixed-deadlines');
+        if (!s) { $i.html(''); return; }
+        $i.html(!s.deadline ? '<span class="warn">⚠ Vagtplanen ' + esc(s.name) + ' har ingen svarfrist endnu. Sæt den under <a href="schedules">Vagtplaner</a>.</span>'
+            : s.deadline_passed ? '<span class="warn">⚠ Svarfristen for ' + esc(s.name) + ' er overskredet (' + esc(A.fmtDateTime(s.deadline)) + '). Ryk fristen under <a href="schedules">Vagtplaner</a> for at tilføje kurser.</span>'
+            : '⏰ Svarfrist <strong>' + esc(A.fmtDateTime(s.deadline)) + '</strong> og 📋 tildeling af vagter <strong>' + esc(A.fmtDate(s.assign_date, true)) + '</strong> – fristerne følger vagtplanen.');
     }
 
     function rowError(r, i) {
@@ -115,7 +125,7 @@ $(function () {
         showFixedConflicts();
     }
 
-    function syncSchedule() { renderFixed(); checkSoon(); }
+    function syncSchedule() { renderScheduleDeadlines(); renderFixed(); checkSoon(); }
     $form.on('change', '[name=schedule_id]', syncSchedule);
 
     $('#fixed-sessions')

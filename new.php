@@ -102,6 +102,7 @@ page_header('Ny afstemning', 'page-create');
                     </select>
                 </label>
             </div>
+            <p class="hint" id="fixed-deadlines"></p>
             <p class="hint" id="fixed-info"></p>
             <div id="fixed-sessions" class="fixed-sessions"></div>
             <p class="hint">Hver gang skal have et tidsrum (forudfyldt med kursustypens standard) – eller hele dagen, hvis kursustypen ikke har et standardtidsrum. Tidspunkterne må ikke overlappe andre kurser eller afstemninger.</p>
@@ -112,13 +113,14 @@ page_header('Ny afstemning', 'page-create');
 
     <div class="step">
         <h2><span class="step-no">4</span> Frister og indstillinger</h2>
-        <div class="field-row">
+        <div class="field-row kind-suggest">
             <label class="field"><span>Sidste svarfrist <em>*</em></span><input type="datetime-local" name="deadline" required></label>
             <label class="field"><span>Tildeling af vagter <em>*</em></span><input type="date" name="assign_date" required></label>
         </div>
-        <label class="check"><input type="checkbox" name="allow_maybe" checked> Tillad svaret <strong>"Hvis nødvendigt"</strong></label>
+        <p class="hint kind-fixed">Svarfrist og tildeling af vagter følger vagtplanen. Instruktørerne svarer ved at prioritere vagtplanens kurser (1 = primær).</p>
+        <label class="check kind-suggest"><input type="checkbox" name="allow_maybe" checked> Tillad svaret <strong>"Hvis nødvendigt"</strong></label>
         <label class="check"><input type="checkbox" name="hide_results"> Skjul svar for deltagerne (kun du kan se resultatet)</label>
-        <label class="check"><input type="checkbox" id="use-limit"> Begræns antal "ja" pr. mulighed
+        <label class="check kind-suggest"><input type="checkbox" id="use-limit"> Begræns antal "ja" pr. mulighed
             <input type="number" name="limit_per_option" min="1" max="10000" value="1" class="input-small" disabled>
         </label>
     </div>

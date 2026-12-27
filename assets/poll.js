@@ -34,8 +34,11 @@ $(function () {
     }
 
     function startDefaultEditing() {
-        editing = (data.poll.can_vote && !data.own) ? { votes: {} } : null;
+        // Faste kurser i en vagtplan besvares med en prioritet på vagtplanens side
+        editing = (data.poll.can_vote && !data.own && !data.priority_mode) ? { votes: {} } : null;
     }
+    function prioUrl() { return 'prioritize?schedule=' + data.poll.schedule.id; }
+    function prioBadge(n) { return n ? '<span class="prio-badge' + (n === 1 ? ' p1' : '') + '" title="' + n + '. prioritet' + (n === 1 ? ' (primær)' : '') + '">' + n + '</span>' : ''; }
 
     /* ------------------------------------------------------------ render */
     function render() {
@@ -106,6 +109,14 @@ $(function () {
                     (p.type === 'date' ? '<a class="btn btn-primary" href="' + esc(exportUrl('&format=ics&option=' + f.id)) + '">📅 Tilføj til kalender</a>' : '')
                     : '<div><strong>Afstemningen er lukket.</strong> Der kan ikke længere afgives svar.</div>') +
                 '</section>';
+        }
+        if (data.priority_mode) {
+            var mine = data.my_priority, n = data.my_priority_count, sch = esc(p.schedule.name);
+            var txt = mine ? 'Du har prioriteret kurset som nr. <strong>' + mine + '</strong>' + (mine === 1 ? ' (primær)' : '') + ' af ' + n + ' kurser i vagtplanen ' + sch + '.'
+                : 'Du har ikke prioriteret kurset' + (n ? ' (du har prioriteret ' + n + ' andre kurser i ' + sch + ')' : '') + '.';
+            return '<section class="banner ' + (p.deadline_passed ? 'banner-warn' : (mine ? 'banner-ok' : 'banner-warn')) + ' prio-banner"><div>🔢 ' + txt +
+                (p.deadline_passed ? ' Svarfristen er overskredet.' : ' Kurserne i en vagtplan besvares ved at prioritere dem: 1 er dit førstevalg.') + '</div>' +
+                '<a class="btn ' + (p.deadline_passed ? '' : 'btn-primary') + '" href="' + prioUrl() + '">' + (p.deadline_passed ? 'Se prioriteter' : 'Prioritér vagtplanens kurser') + '</a></section>';
         }
         if (p.deadline_passed) return '<section class="banner banner-warn">Svarfristen er overskredet – der kan ikke længere svares.</section>';
         if (data.own && !editing) return '<section class="banner banner-ok">Tak, dit svar er registreret. Du kan altid rette det ved at klikke ✏️ ud for dit navn.</section>';
@@ -218,6 +229,7 @@ $(function () {
     }
 
     function renderLegend() {
+        if (data.priority_mode) return '<div class="legend"><span>' + prioBadge(1) + ' Tallet er personens prioritet – 1 = primær</span></div>';
         return '<div class="legend"><span><i class="v v2">✓</i> Ja</span>' +
             (data.poll.allow_maybe ? '<span><i class="v v1">(✓)</i> Hvis nødvendigt</span>' : '') +
             '<span><i class="v v0">✕</i> Nej</span></div>';
@@ -266,7 +278,12 @@ $(function () {
 
         if (!data.results_hidden) {
             h += '<tfoot><tr class="sum-row"><th class="name-col">I alt</th>';
+            var prim = data.participants.filter(function (x) { return x.priority === 1; }).length;
             data.options.forEach(function (o) {
+                if (data.priority_mode) {
+                    h += '<td class="' + colCls(o) + '"><span class="sum-yes">' + o.yes + '</span>' + (prim ? '<span class="sum-maybe" title="Har kurset som 1. prioritet"> (' + prim + ' primær)</span>' : '') + '</td>';
+                    return;
+                }
                 h += '<td class="' + colCls(o) + '"><span class="sum-yes">' + (best[o.id] ? '★ ' : '') + o.yes + '</span>' +
                     (p.allow_maybe && o.maybe ? '<span class="sum-maybe"> (+' + o.maybe + ')</span>' : '') + '</td>';
             });
@@ -299,7 +316,7 @@ $(function () {
 
     function viewRow(pt, colCls) {
         var p = data.poll, mine = data.own && data.own.id === pt.id;
-        var canEdit = p.can_vote && mine && !editing;
+        var canEdit = p.can_vote && mine && !editing && !data.priority_mode;
         var canDelete = (mine && !p.closed) || data.can_manage;
         var h = '<tr class="' + (mine ? 'own-row' : '') + '"><th class="name-col"><span class="pname">' + esc(pt.name) + '</span>' +
             (mine ? ' <span class="badge">Dig</span>' : '') +
@@ -311,6 +328,12 @@ $(function () {
         data.options.forEach(function (o) {
             var v = pt.votes[o.id] || 0;
             var asg = isAssigned(o, pt.user_id);
+            if (data.priority_mode) {
+                var pr = pt.priority;
+                h += '<td class="cell prio ' + (pr ? 'v2' : 'v0') + colCls(o) + (asg ? ' is-assigned' : '') + '" title="' + esc(pt.name + ': ' + (pr ? pr + '. prioritet' : 'ikke prioriteret') + (asg ? ' – tildelt' : '')) + '">' +
+                    (pr ? prioBadge(pr) : ICON[0]) + '</td>';
+                return;
+            }
             h += '<td class="cell v' + v + colCls(o) + (asg ? ' is-assigned' : '') + '" title="' + esc(pt.name + ': ' + TITLE[v] + (asg ? ' – tildelt' : '')) + '">' + ICON[v] + '</td>';
         });
         return h + '</tr>';
@@ -493,7 +516,8 @@ $(function () {
         var minVote = function (pt) {
             return whole ? Math.min.apply(null, data.options.map(function (x) { return pt.votes[x.id] || 0; })) : (pt.votes[o.id] || 0);
         };
-        people.sort(function (a, b) { return minVote(b) - minVote(a) || a.name.localeCompare(b.name, 'da'); });
+        var prio = function (pt) { return pt.priority || 999; };
+        people.sort(function (a, b) { return (data.priority_mode ? prio(a) - prio(b) : 0) || minVote(b) - minVote(a) || a.name.localeCompare(b.name, 'da'); });
         if (!people.length) {
             A.modal(title, '<p>Ingen har svaret endnu. Man kan kun tildele personer, der har svaret på afstemningen.</p>');
             return;
@@ -506,7 +530,7 @@ $(function () {
             '<div class="checks assign-list">' + people.map(function (pt) {
                 var v = minVote(pt), has = isAssigned(o, pt.user_id), blocked = whole && v === 0 && !has;
                 return '<label class="check' + (blocked ? ' muted' : '') + '"' + (blocked ? ' title="Har ikke sagt ja til alle gangene"' : '') + '><input type="checkbox" name="uid" value="' + pt.user_id + '" data-trainee="' + (pt.trainee ? 1 : 0) + '"' +
-                    (has ? ' checked' : '') + (blocked ? ' disabled' : '') + '> <i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i> ' +
+                    (has ? ' checked' : '') + (blocked ? ' disabled' : '') + '> ' + (data.priority_mode && pt.priority ? prioBadge(pt.priority) : '<i class="v v' + v + '" title="' + TITLE[v] + '">' + ICON[v] + '</i>') + ' ' +
                     esc(pt.name) + (pt.trainee ? ' <span class="badge badge-trainee">Føl</span>' : '') +
                     (blocked ? ' <span class="muted small">– ikke ja til alle gange</span>' : '') +
                     o.cancellations.filter(function (c) { return c.user_id === pt.user_id && c.status !== 'rejected'; }).map(function (c) {
@@ -572,28 +596,34 @@ $(function () {
             '<label class="field"><span>Beskrivelse</span><textarea name="description" rows="4" maxlength="5000"></textarea></label>' +
             '<div class="field-row"><label class="field"><span>Sted</span><input type="text" name="location" maxlength="300"></label>' +
             '<label class="field"><span>Arrangør</span><input type="text" name="author_name" maxlength="80"></label></div>' +
-            '<label class="check"><input type="checkbox" name="allow_maybe"> Tillad "Hvis nødvendigt"</label>' +
+            (data.priority_mode ? '' : '<label class="check"><input type="checkbox" name="allow_maybe"> Tillad "Hvis nødvendigt"</label>') +
             '<label class="check"><input type="checkbox" name="hide_results"> Skjul svar for deltagerne</label>' +
-            '<label class="check"><input type="checkbox" name="use_limit"> Maks. antal "ja" pr. mulighed <input type="number" name="limit_per_option" min="1" class="input-small"></label>' +
+            (data.priority_mode ? '' : '<label class="check"><input type="checkbox" name="use_limit"> Maks. antal "ja" pr. mulighed <input type="number" name="limit_per_option" min="1" class="input-small"></label>') +
             (p.kind === 'suggest' ? '<label class="field"><span>Kursuskategori (gælder alle datoer)</span>' + catSelect('category_id', p.category_id, null, true) + '</label>' : '') +
-            '<div class="field-row"><label class="field"><span>Sidste svarfrist *</span><input type="datetime-local" name="deadline" required></label>' +
-            '<label class="field"><span>Tildeling af vagter *</span><input type="date" name="assign_date" required></label></div>' +
+            (data.priority_mode
+                ? '<p class="hint">Svarfrist og tildeling af vagter følger vagtplanen ' + esc(p.schedule.name) + ' og rettes under <a href="schedules">Vagtplaner</a>.</p>'
+                : '<div class="field-row"><label class="field"><span>Sidste svarfrist *</span><input type="datetime-local" name="deadline" required></label>' +
+                  '<label class="field"><span>Tildeling af vagter *</span><input type="date" name="assign_date" required></label></div>') +
             '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button> <button type="submit" class="btn btn-primary">Gem</button></div></form>');
         var f = $m.find('form')[0];
         f.title.value = p.title; f.description.value = p.description; f.location.value = p.location; f.author_name.value = p.author_name;
-        f.allow_maybe.checked = p.allow_maybe; f.hide_results.checked = p.hide_results;
-        f.use_limit.checked = !!p.limit_per_option; f.limit_per_option.value = p.limit_per_option || 1;
-        f.deadline.value = p.deadline || ''; f.assign_date.value = p.assign_date || '';
-        var sync = function () { f.limit_per_option.disabled = !f.use_limit.checked; };
-        $(f).on('change', '[name=use_limit]', sync); sync();
+        var pm = data.priority_mode;
+        if (!pm) {
+            f.allow_maybe.checked = p.allow_maybe;
+            f.use_limit.checked = !!p.limit_per_option; f.limit_per_option.value = p.limit_per_option || 1;
+            f.deadline.value = p.deadline || ''; f.assign_date.value = p.assign_date || '';
+            var sync = function () { f.limit_per_option.disabled = !f.use_limit.checked; };
+            $(f).on('change', '[name=use_limit]', sync); sync();
+        }
+        f.hide_results.checked = p.hide_results;
         $(f).on('submit', function (e) {
             e.preventDefault();
-            if (p.allow_maybe && !f.allow_maybe.checked && !confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?')) return;
+            if (!pm && p.allow_maybe && !f.allow_maybe.checked && !confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?')) return;
             A.api('update_poll', base({
                 title: f.title.value, description: f.description.value, location: f.location.value, author_name: f.author_name.value,
-                allow_maybe: f.allow_maybe.checked, hide_results: f.hide_results.checked,
-                limit_per_option: f.use_limit.checked ? f.limit_per_option.value : '',
-                deadline: f.deadline.value, assign_date: f.assign_date.value,
+                allow_maybe: pm ? p.allow_maybe : f.allow_maybe.checked, hide_results: f.hide_results.checked,
+                limit_per_option: pm ? (p.limit_per_option || '') : (f.use_limit.checked ? f.limit_per_option.value : ''),
+                deadline: pm ? p.deadline : f.deadline.value, assign_date: pm ? p.assign_date : f.assign_date.value,
                 category_id: f.category_id ? f.category_id.value : undefined
             })).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
         });

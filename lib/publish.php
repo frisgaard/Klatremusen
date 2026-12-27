@@ -58,6 +58,33 @@ function publish_polls(array $pollIds, array $by, ?array $schedule = null): arra
     return [count($published), $mailed];
 }
 
+function find_schedule_row(int $id): ?array
+{
+    $st = db()->prepare('SELECT * FROM schedules WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+}
+
+/** Mail når en vagtplan meldes færdig: prioritér kurserne (1 = primær) inden vagtplanens svarfrist */
+function schedule_publish_body(array $u, array $polls, array $s): string
+{
+    $n = count($polls);
+    [$d, $t] = array_pad(explode('T', (string)$s['deadline']), 2, '');
+    $frist = option_label(['date' => $d, 'start_time' => null, 'category_id' => null], 'date') . ($t !== '' ? " kl. $t" : '');
+    $body = "Hej {$u['name']}\n\nVagtplanen {$s['name']} er meldt færdig, og " . ($n === 1 ? 'der er et kursus' : "der er $n kurser")
+        . " du kan tage:\n";
+    foreach ($polls as $p) {
+        $cat = category_label($p['category_id'] ?? null);
+        $body .= "\n• {$p['title']}" . ($cat !== '' && !str_contains($p['title'], $cat) ? " ($cat)" : '') . "\n";
+        foreach (poll_dates_text($p) as $line) {
+            $body .= "  $line\n";
+        }
+    }
+    return $body . "\nPrioritér de kurser, du kan tage – 1 er dit førstevalg (primær), 2 dit næste osv.:\n"
+        . app_url() . '/prioritize?schedule=' . (int)$s['id'] . "\n\nSvarfrist: $frist\n"
+        . "Vagterne fordeles efter prioritet, så flest muligt får deres førstevalg. Som hovedregel får man højst én vagt pr. måned.\n";
+}
+
 function publish_subject(array $polls, ?array $schedule): string
 {
     $n = count($polls);
@@ -70,6 +97,9 @@ function publish_subject(array $polls, ?array $schedule): string
 function publish_body(array $u, array $polls, ?array $schedule, array $by): string
 {
     $n = count($polls);
+    if ($schedule && ($schedule = find_schedule_row((int)$schedule['id'])) && $schedule['deadline']) {
+        return schedule_publish_body($u, $polls, $schedule);
+    }
     $body = "Hej {$u['name']}\n\n"
         . ($schedule ? "Vagtplanen {$schedule['name']} er meldt færdig" : $by['name'] . ' har meldt ' . ($n === 1 ? 'en afstemning' : "$n afstemninger") . ' færdig')
         . ', og ' . ($n === 1 ? 'der er en afstemning' : "der er $n afstemninger") . " klar til dig:\n";

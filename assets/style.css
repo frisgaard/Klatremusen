@@ -382,3 +382,29 @@ textarea.htaccess { width: 100%; white-space: pre; word-break: normal; }
 .fb-tools .fb-exchange { margin-top: 12px; }
 .simply-steps { margin: 6px 0 0; padding-left: 20px; max-width: 34em; color: var(--muted); }
 .simply-steps li { margin: 2px 0; }
+
+/* Prioritering af vagter */
+.prio-list { list-style: none; margin: 0; padding: 0; }
+.prio-item { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+.prio-list > .prio-item:first-child, .prio-month + .prio-item { border-top: 0; }
+.prio-item.is-primary { background: var(--primary-soft); border-radius: 10px; padding: 12px; margin-bottom: 4px; }
+.prio-rank { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.prio-body { flex: 1; min-width: 0; }
+.prio-title { font-weight: 600; }
+.prio-dates { list-style: none; margin: 4px 0 0; padding: 0; font-size: .92rem; }
+.prio-tools { display: flex; gap: 6px; flex: none; }
+.prio-month { font-weight: 600; color: var(--muted); text-transform: none; padding: 14px 0 4px; font-size: .9rem; border-top: 1px solid var(--line); }
+.prio-list > .prio-month:first-child { border-top: 0; padding-top: 0; }
+@media (max-width: 600px) { .prio-item { flex-wrap: wrap; } .prio-tools { width: 100%; justify-content: flex-end; } }
+
+/* Fordeling af vagter */
+.alloc-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.alloc-summary div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+.alloc-summary strong { display: block; font-size: 1.4rem; }
+.alloc-name { display: inline-block; margin: 1px 6px 1px 0; white-space: nowrap; }
+.alloc-name.is-new { font-weight: 600; }
+.alloc-name.is-extra { color: #b54708; }
+.prio-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--primary-soft); color: var(--primary); font-size: .75rem; font-weight: 700; }
+.prio-badge.p1 { background: var(--primary); color: #fff; }
+.cell.prio { font-weight: 700; }
+.modal.modal-wide { width: min(1000px, 100%); }

@@ -31,6 +31,17 @@ $st = db()->prepare("$select WHERE p.closed = 0
 $st->execute(array_merge([$uid, $uid], $rp));
 $open = $st->fetchAll();
 
+// Vagtplaner med åben svarfrist, hvor brugeren kan prioritere kurser
+$prioSchedules = [];
+$st = db()->prepare('SELECT * FROM schedules WHERE deadline > ? ORDER BY start_date, name');
+$st->execute([date('Y-m-d\TH:i')]);
+foreach ($st->fetchAll() as $s) {
+    $n = count(schedule_courses_for($s, $user));
+    if ($n > 0) {
+        $prioSchedules[] = $s + ['courses' => $n, 'mine' => count(user_priorities((int)$s['id'], $uid))];
+    }
+}
+
 $all = [];
 if (is_site_admin($user)) {
     $st = db()->prepare("$select WHERE p.owner_id IS NULL OR p.owner_id != ? ORDER BY p.created_at DESC LIMIT 200");
@@ -85,6 +96,21 @@ page_header(APP_NAME, 'page-home');
     <?php if ($mine): poll_table($mine, false); else: ?>
         <p class="muted">Du har ikke oprettet nogen afstemninger endnu.</p>
     <?php endif; ?>
+</section>
+<?php endif; ?>
+
+<?php if ($prioSchedules): ?>
+<section class="card highlight prio-card">
+    <h2>🔢 Prioritér dine vagter</h2>
+    <p class="muted small">Prioritér de kurser, du kan tage, inden svarfristen – 1 er dit førstevalg (primær). Vagterne fordeles efter prioritet, og som hovedregel får man højst én vagt pr. måned.</p>
+    <div class="table-scroll"><table class="list prio-table"><thead><tr><th>Vagtplan</th><th>Svarfrist</th><th>Dine prioriteter</th><th></th></tr></thead><tbody>
+    <?php foreach ($prioSchedules as $s): ?>
+        <tr><td><a href="prioritize?schedule=<?= (int)$s['id'] ?>"><?= h($s['name']) ?></a></td>
+            <td class="muted small"><?= h(str_replace('T', ' ', (string)$s['deadline'])) ?></td>
+            <td><?= $s['mine'] ? (int)$s['mine'] . ' af ' . (int)$s['courses'] . ' kurser' : '<span class="badge badge-warn">Ikke prioriteret</span> ' . (int)$s['courses'] . ' kurser' ?></td>
+            <td><a class="btn btn-tiny btn-primary" href="prioritize?schedule=<?= (int)$s['id'] ?>"><?= $s['mine'] ? 'Ret' : 'Prioritér' ?></a></td></tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
 </section>
 <?php endif; ?>
 

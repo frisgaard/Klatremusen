@@ -138,9 +138,10 @@ function schedule_period(string $type, int $year, int $period): array
 /** Vagtplaner der ikke er slut endnu (til valg ved oprettelse af faste kurser) */
 function schedules_open(): array
 {
-    $st = db()->prepare('SELECT id, name, start_date, end_date FROM schedules WHERE end_date >= ? ORDER BY start_date, name');
+    $st = db()->prepare('SELECT * FROM schedules WHERE end_date >= ? ORDER BY start_date, name');
     $st->execute([date('Y-m-d')]);
-    return array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'start' => $r['start_date'], 'end' => $r['end_date']],
+    return array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'start' => $r['start_date'], 'end' => $r['end_date'],
+                                'deadline' => $r['deadline'], 'assign_date' => $r['assign_date'], 'deadline_passed' => schedule_deadline_passed($r)],
         $st->fetchAll());
 }
 
@@ -264,6 +265,7 @@ final class ApiError extends RuntimeException
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/shifts.php';
 require_once __DIR__ . '/publish.php';
+require_once __DIR__ . '/schedule.php';
 require_once __DIR__ . '/support.php';
 require_once __DIR__ . '/certs.php';
 

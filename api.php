@@ -43,7 +43,8 @@ const ACTIONS = [
     'levels_list' => 'staff', 'level_save' => 'admin', 'level_delete' => 'admin',
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
     'schedules_list' => 'staff', 'schedule_create' => 'staff', 'schedule_delete' => 'staff', 'check_conflicts' => 'staff',
-    'poll_publish' => 'staff', 'schedule_publish' => 'staff',
+    'poll_publish' => 'staff', 'schedule_publish' => 'staff', 'schedule_deadlines_set' => 'staff', 'schedule_allocate' => 'staff',
+    'schedule_priorities_get' => 'ok', 'schedule_priorities_save' => 'ok',
     'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'event_staff_set' => 'staff', 'cancel_takeover' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
     // konto
@@ -511,6 +512,20 @@ function action_get_poll(array $in, array $user): array
         ];
     }
 
+    // Faste kurser i en vagtplan: svaret er en prioritet (1 = primær)
+    $prioMode = $poll['kind'] === 'fixed' && $poll['schedule_id'] !== null;
+    $myPrio = null;
+    $myCount = 0;
+    if ($prioMode) {
+        $pp = poll_priorities($poll['id']);
+        foreach ($participants as &$pt) {
+            $pt['priority'] = $pt['user_id'] !== null ? ($pp[$pt['user_id']] ?? null) : null;
+        }
+        unset($pt);
+        $mine = user_priorities((int)$poll['schedule_id'], (int)$user['id']);
+        $myPrio = $mine[$poll['id']] ?? null;
+        $myCount = count($mine);
+    }
     $participants = array_values($participants);
     if ($hidden) {
         $participants = array_values(array_filter($participants, fn($p) => $own && $p['id'] === (int)$own['id']));
@@ -534,10 +549,10 @@ function action_get_poll(array $in, array $user): array
 
     $schedule = null;
     if ($poll['schedule_id'] !== null) {
-        $st = $db->prepare('SELECT id, name FROM schedules WHERE id = ?');
+        $st = $db->prepare('SELECT id, name, deadline, assign_date FROM schedules WHERE id = ?');
         $st->execute([$poll['schedule_id']]);
         if ($r = $st->fetch()) {
-            $schedule = ['id' => (int)$r['id'], 'name' => $r['name']];
+            $schedule = ['id' => (int)$r['id'], 'name' => $r['name'], 'deadline' => $r['deadline'], 'assign_date' => $r['assign_date']];
         }
     }
 
@@ -579,6 +594,9 @@ function action_get_poll(array $in, array $user): array
         'can_publish'    => is_staff($user) && $poll['published_at'] === null,
         'cancel_notice_days' => CANCEL_NOTICE_DAYS,
         'results_hidden' => $hidden,
+        'priority_mode'  => $prioMode,
+        'my_priority'    => $myPrio,
+        'my_priority_count' => $myCount,
         'own'            => $own ? ['id' => (int)$own['id']] : null,
         'options'        => $optOut,
         'participants'   => $participants,
@@ -602,6 +620,10 @@ function action_create_poll(array $in, array $user): array
     $cat = in_category(['category' => $in['category_id'] ?? '']);
     if ($cat === null) {
         throw new ApiError('Vælg en kursuskategori.', 422);
+    }
+    if ($kind === 'fixed') {
+        // Svarfrist og tildeling følger vagtplanen
+        $in = schedule_deadline_input(find_schedule((int)($in['schedule_id'] ?? 0)), $in, true);
     }
     $settings = parse_settings($in);
     if ($settings['deadline'] <= date('Y-m-d\TH:i')) {
@@ -655,7 +677,7 @@ function action_create_poll(array $in, array $user): array
             }
         }
         if ($settings['assign_date'] > $options[0]['date']) {
-            throw new ApiError('Vagterne skal tildeles senest på ' . ($sessions > 1 ? 'første kursusdag.' : 'kursusdagen.'), 422);
+            throw new ApiError('Vagtplanens vagter tildeles ' . $settings['assign_date'] . ' – kurset skal ligge på eller efter den dato.', 422);
         }
     }
 
@@ -684,6 +706,20 @@ function action_create_poll(array $in, array $user): array
         throw $e;
     }
     return ['id' => $id, 'conflicts' => count($warnings)];
+}
+
+/** Faste kurser: svarfrist og tildelingsdato kommer fra vagtplanen */
+function schedule_deadline_input(array $s, array $in, bool $creating): array
+{
+    if ($s['deadline'] === null || $s['assign_date'] === null) {
+        throw new ApiError('Sæt først svarfrist og tildelingsdato på vagtplanen ' . $s['name'] . ' (under Vagtplaner).', 422);
+    }
+    if ($creating && schedule_deadline_passed($s)) {
+        throw new ApiError('Svarfristen for vagtplanen ' . $s['name'] . ' er overskredet. Ryk fristen under Vagtplaner for at tilføje kurser.', 409);
+    }
+    $in['deadline'] = $s['deadline'];
+    $in['assign_date'] = $s['assign_date'];
+    return $in;
 }
 
 function find_schedule(int $id): array
@@ -793,9 +829,12 @@ function action_schedules_list(array $in, array $user): array
     $rows = db()->query("SELECT p.id, p.title, p.schedule_id, p.closed, p.deadline, p.assign_date, p.published_at, o.id AS option_id,
                 o.date, o.start_time, o.end_time, p.category_id, p.sessions,
                 (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers,
+                (SELECT COUNT(*) FROM priorities r WHERE r.poll_id = p.id) AS prio,
+                (SELECT COUNT(*) FROM priorities r WHERE r.poll_id = p.id AND r.priority = 1) AS prio1,
                 (SELECT COUNT(*) FROM assignments a WHERE a.option_id = o.id) AS assigned,
                 (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'approved') AS cancellations,
-                (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'pending') AS pending
+                (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'pending') AS pending,
+                o.instructors_wanted AS wanted
             FROM polls p JOIN options o ON o.poll_id = p.id
             WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time")->fetchAll();
     $gang = [];
@@ -806,6 +845,7 @@ function action_schedules_list(array $in, array $user): array
             'poll_id' => $r['id'], 'title' => $r['title'], 'date' => $r['date'], 'start' => $r['start_time'], 'end' => $r['end_time'],
             'category' => category_label($r['category_id']), 'color' => category_color($r['category_id']),
             'answers' => (int)$r['answers'], 'assigned' => (int)$r['assigned'], 'closed' => (bool)$r['closed'],
+            'prio' => (int)$r['prio'], 'prio1' => (int)$r['prio1'], 'wanted' => option_targets(['category_id' => $r['category_id'], 'instructors_wanted' => $r['wanted']])['instructors_wanted'],
             'cancellations' => (int)$r['cancellations'], 'pending' => (int)$r['pending'],
             'deadline' => $r['deadline'], 'assign_date' => $r['assign_date'], 'published' => $r['published_at'] !== null,
         ];
@@ -817,6 +857,8 @@ function action_schedules_list(array $in, array $user): array
             'start' => $s['start_date'], 'end' => $s['end_date'], 'created_by' => $s['created_by_name'],
             'past' => $s['end_date'] < date('Y-m-d'), 'courses' => $courses[(int)$s['id']] ?? [],
             'published_at' => $s['published_at'], 'published_by' => user_name_by_id($s['published_by'] !== null ? (int)$s['published_by'] : null),
+            'deadline' => $s['deadline'], 'assign_date' => $s['assign_date'], 'deadline_passed' => schedule_deadline_passed($s),
+            'people' => schedule_people_count((int)$s['id']),
         ], $schedules),
         'years' => range($y - 1, $y + 3),
     ];
@@ -833,14 +875,83 @@ function action_schedule_create(array $in, array $user): array
         throw new ApiError('Vælg en måned eller et halvår.', 422);
     }
     [$name, $start, $end] = schedule_period($type, $year, $period);
+    $d = parse_schedule_deadlines($in, true);
     $st = db()->prepare('SELECT 1 FROM schedules WHERE name = ?');
     $st->execute([$name]);
     if ($st->fetchColumn()) {
         throw new ApiError('Der findes allerede en vagtplan for ' . $name . '.', 409);
     }
-    db()->prepare('INSERT INTO schedules (name, period_type, year, period, start_date, end_date, created_by, created_at)
-                   VALUES (?,?,?,?,?,?,?,?)')->execute([$name, $type, $year, $period, $start, $end, $user['id'], now()]);
+    db()->prepare('INSERT INTO schedules (name, period_type, year, period, start_date, end_date, created_by, created_at, deadline, assign_date)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)')->execute([$name, $type, $year, $period, $start, $end, $user['id'], now(), $d['deadline'], $d['assign_date']]);
     return ['id' => (int)db()->lastInsertId(), 'name' => $name];
+}
+
+/** Antal personer, der har prioriteret mindst ét kursus i vagtplanen */
+function schedule_people_count(int $id): int
+{
+    $st = db()->prepare('SELECT COUNT(DISTINCT user_id) FROM priorities WHERE schedule_id = ?');
+    $st->execute([$id]);
+    return (int)$st->fetchColumn();
+}
+
+/** Ret vagtplanens svarfrist og tildelingsdato – gælder alle dens kurser */
+function action_schedule_deadlines_set(array $in, array $user): array
+{
+    $s = find_schedule((int)($in['schedule_id'] ?? 0));
+    schedule_set_deadlines($s, parse_schedule_deadlines($in, false));
+    return [];
+}
+
+/** Kurserne i en vagtplan, som brugeren kan prioritere, og brugerens prioriteter */
+function action_schedule_priorities_get(array $in, array $user): array
+{
+    $s = find_schedule((int)($in['schedule_id'] ?? 0));
+    $mine = user_priorities((int)$s['id'], (int)$user['id']);
+    $st = db()->prepare('SELECT o.poll_id FROM assignments a JOIN options o ON o.id = a.option_id WHERE a.user_id = ?');
+    $st->execute([$user['id']]);
+    $assigned = array_flip($st->fetchAll(PDO::FETCH_COLUMN));
+    $courses = [];
+    foreach (schedule_courses_for($s, $user) as $p) {
+        $courses[] = [
+            'poll_id' => $p['id'], 'title' => $p['title'], 'description' => $p['description'], 'location' => $p['location'],
+            'category' => category_label($p['category_id']), 'color' => category_color($p['category_id']),
+            'sessions' => (int)$p['sessions'], 'same_instructor' => same_instructor_poll($p),
+            'dates' => array_map(fn($o) => ['date' => $o['date'], 'start' => $o['start_time'], 'end' => $o['end_time']], fetch_options($p)),
+            'priority' => $mine[$p['id']] ?? null, 'assigned' => isset($assigned[$p['id']]),
+        ];
+    }
+    return [
+        'schedule' => ['id' => (int)$s['id'], 'name' => $s['name'], 'start' => $s['start_date'], 'end' => $s['end_date'],
+                       'deadline' => $s['deadline'], 'assign_date' => $s['assign_date'], 'deadline_passed' => schedule_deadline_passed($s)],
+        'courses' => $courses,
+        'me' => ['trainee' => is_trainee((int)$user['id'])],
+    ];
+}
+
+/** Gem brugerens prioriteter: poll_ids i rækkefølge, første = 1. prioritet (primær) */
+function action_schedule_priorities_save(array $in, array $user): array
+{
+    $s = find_schedule((int)($in['schedule_id'] ?? 0));
+    $ids = is_array($in['poll_ids'] ?? null) ? array_values($in['poll_ids']) : [];
+    if (count($ids) > 200) {
+        throw new ApiError('For mange kurser.', 422);
+    }
+    priorities_save($s, $user, array_map(fn($v) => is_scalar($v) ? (string)$v : '', $ids));
+    return ['count' => count($ids)];
+}
+
+/** Fordel vagtplanens ledige vagter efter prioritet. apply = gem (kun efter svarfristen), ellers kun forslag. */
+function action_schedule_allocate(array $in, array $user): array
+{
+    $s = find_schedule((int)($in['schedule_id'] ?? 0));
+    $extra = !array_key_exists('allow_extra', $in) || in_bool($in, 'allow_extra') === 1;
+    if (in_bool($in, 'apply') !== 1) {
+        return schedule_allocation($s, $extra) + ['deadline_passed' => schedule_deadline_passed($s)];
+    }
+    if (!schedule_deadline_passed($s)) {
+        throw new ApiError('Vagterne kan først fordeles, når svarfristen er overskredet (' . str_replace('T', ' kl. ', (string)$s['deadline']) . ').', 409);
+    }
+    return schedule_allocation_apply($s, $user, $extra);
 }
 
 /** Meld én afstemning færdig: den bliver synlig, og brugere med de krævede niveauer får mail */
@@ -892,6 +1003,9 @@ function action_update_poll(array $in, array $user): array
     $description = in_str($in, 'description', 5000, 'Beskrivelse');
     $location = in_str($in, 'location', 300, 'Sted');
     $author = in_str($in, 'author_name', 80, 'Arrangør');
+    if ($poll['kind'] === 'fixed' && $poll['schedule_id'] !== null) {
+        $in = schedule_deadline_input(find_schedule((int)$poll['schedule_id']), $in, false);
+    }
     $s = parse_settings($in);
     if ($poll['kind'] === 'fixed') {
         $date = fetch_options($poll)[0]['date'] ?? null;   // sorteret efter dato: første gang
@@ -1066,6 +1180,10 @@ function action_save_vote(array $in, array $user): array
         $ins = $db->prepare('INSERT INTO votes (participant_id, option_id, value) VALUES (?,?,?)');
         foreach ($votes as $oid => $v) {
             $ins->execute([$pid, $oid, $v]);
+        }
+        // Fast kursus i en vagtplan: et ja sætter kurset sidst i prioriteringen, nej til alt fjerner det
+        if ($poll['kind'] === 'fixed') {
+            priority_from_vote($poll, (int)$user['id'], max(array_merge([0], array_values($votes))) > 0);
         }
         $db->commit();
     } catch (Throwable $e) {
@@ -1430,7 +1548,13 @@ function action_delete_participant(array $in, array $user): array
             throw new ApiError('Afstemningen er lukket.', 409);
         }
     }
+    $st = db()->prepare('SELECT user_id FROM participants WHERE id = ? AND poll_id = ?');
+    $st->execute([$pid, $poll['id']]);
+    $puid = $st->fetchColumn();
     db()->prepare('DELETE FROM participants WHERE id = ? AND poll_id = ?')->execute([$pid, $poll['id']]);
+    if ($puid !== false && $puid !== null) {
+        priority_remove($poll, (int)$puid);
+    }
     touch_poll($poll['id']);
     return [];
 }

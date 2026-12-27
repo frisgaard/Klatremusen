@@ -15,7 +15,7 @@ declare(strict_types=1);
 /** Klubbens tabeller (uden præfiks) */
 const TENANT_TABLES = ['schema_version', 'settings', 'users', 'user_tokens', 'webauthn_credentials', 'backup_codes', 'auth_failures',
     'instructor_levels', 'user_levels', 'categories', 'category_levels', 'schedules', 'polls', 'options', 'participants',
-    'votes', 'comments', 'assignments', 'assignment_cancellations', 'staffing_alerts'];
+    'votes', 'comments', 'assignments', 'assignment_cancellations', 'staffing_alerts', 'priorities'];
 
 /** Kontrolpanelets tabeller (uden præfiks) */
 const CONTROL_TABLES = ['schema_version', 'global_admins', 'global_admin_keys', 'global_admin_invites', 'installations',
@@ -151,6 +151,60 @@ function tenant_migrate(PDO $pdo): void
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         SQL);
         set_schema_version($pdo, 2);
+    }
+    if ($v < 3) {
+        tenant_migrate_v3($pdo);
+        set_schema_version($pdo, 3);
+    }
+}
+
+/**
+ * Version 3: svarfrist og tildelingsdato på vagtplanen (gælder alle dens faste kurser), og
+ * prioriteter (1 = primær) i stedet for ja/nej til de faste kurser.
+ * Eksisterende vagtplaner får den seneste frist blandt deres kurser, og eksisterende ja-svar
+ * bliver til en foreløbig prioritering (ja før hvis nødvendigt, ellers efter dato).
+ */
+function tenant_migrate_v3(KmPDO $pdo): void
+{
+    $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $bin = BIN;
+    $cols = $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                         AND TABLE_NAME = " . $pdo->quote($pdo->tablePrefix . 'schedules'))->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('deadline', $cols, true)) {
+        $pdo->exec('ALTER TABLE schedules ADD COLUMN deadline VARCHAR(16) NULL, ADD COLUMN assign_date VARCHAR(10) NULL');
+    }
+    run_sql_script($pdo, <<<SQL
+        CREATE TABLE IF NOT EXISTS priorities (
+            poll_id     VARCHAR(20) $bin NOT NULL,
+            user_id     INT NOT NULL,
+            schedule_id INT NOT NULL,
+            priority    INT NOT NULL,
+            updated_at  VARCHAR(19) NOT NULL,
+            PRIMARY KEY (poll_id, user_id),
+            KEY idx_priorities_schedule (schedule_id, user_id),
+            FOREIGN KEY (poll_id) REFERENCES polls(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE
+        ) $t
+    SQL);
+    $pdo->exec("UPDATE schedules s SET
+        deadline = (SELECT MAX(p.deadline) FROM polls p WHERE p.schedule_id = s.id),
+        assign_date = (SELECT MAX(p.assign_date) FROM polls p WHERE p.schedule_id = s.id)
+        WHERE s.deadline IS NULL");
+    $pdo->exec("UPDATE polls p JOIN schedules s ON s.id = p.schedule_id
+        SET p.deadline = s.deadline, p.assign_date = s.assign_date WHERE s.deadline IS NOT NULL");
+    $rows = $pdo->query("SELECT p.schedule_id, pt.user_id, p.id AS poll_id, MAX(v.value) AS best, MIN(o.date) AS first
+        FROM participants pt JOIN polls p ON p.id = pt.poll_id JOIN votes v ON v.participant_id = pt.id
+        JOIN options o ON o.id = v.option_id
+        WHERE p.schedule_id IS NOT NULL AND pt.user_id IS NOT NULL
+        GROUP BY p.schedule_id, pt.user_id, p.id HAVING MAX(v.value) > 0
+        ORDER BY p.schedule_id, pt.user_id, best DESC, first, p.id")->fetchAll();
+    $ins = $pdo->prepare('INSERT IGNORE INTO priorities (poll_id, user_id, schedule_id, priority, updated_at) VALUES (?,?,?,?,?)');
+    $n = [];
+    foreach ($rows as $r) {
+        $k = $r['schedule_id'] . ':' . $r['user_id'];
+        $n[$k] = ($n[$k] ?? 0) + 1;
+        $ins->execute([$r['poll_id'], $r['user_id'], $r['schedule_id'], $n[$k], date('Y-m-d H:i:s')]);
     }
 }
 
