@@ -64,11 +64,13 @@ $(function () {
             ' at HTTPS virker, og advarer, hvis et certifikat er ved at udløbe.' +
             (C.api ? '' : ' Sæt <code>SIMPLY_API_KEY</code> (læseadgang er nok), så tjekkes subdomænerne også.') + '</p>';
         var age = C.last_run ? (Date.parse(C.now.replace(' ', 'T')) - Date.parse(C.last_run.replace(' ', 'T'))) / 60000 : null;
+        var R = d.cron, cronHelp = R.enabled
+            ? 'Opret et cronjob i Simply\'s kontrolpanel under <em>Website › Cronjobs</em>, der hvert 5. minut åbner<br><code>' + esc(R.url) + '</code><em>&lt;CRON_KEY fra config.local.php&gt;</em>'
+            : 'Sæt <code>CRON_KEY</code> i <code>config.local.php</code> (en lang tilfældig tekst), og opret et cronjob i Simply\'s kontrolpanel under <em>Website › Cronjobs</em>, der hvert 5. minut åbner <code>' + esc(R.url) + 'CRON_KEY</code>';
         if (age === null || age > 30) {
-            h += '<div class="alert">Tjekket (<code>php bin/certs.php run</code>) ' + (age === null ? 'har ikke kørt endnu' : 'kørte sidst ' + esc(dk(C.last_run))) +
-                '. Læg det i crontab via SSH, fx hvert 5. minut.</div>';
+            h += '<div class="alert">Tjekket ' + (age === null ? 'har ikke kørt endnu' : 'kørte sidst ' + esc(dk(C.last_run))) + '. ' + cronHelp + '.</div>';
         } else {
-            h += '<p class="muted small">Sidst tjekket ' + esc(dk(C.last_run)) + '.</p>';
+            h += '<p class="muted small">Sidst tjekket ' + esc(dk(C.last_run)) + (R.staffing_last_run ? ' · bemandingstjek ' + esc(dk(R.staffing_last_run)) : '') + '.</p>';
         }
         h += C.list.length ? '<div class="table-scroll"><table class="list cert-table"><thead><tr><th>Værtsnavn</th><th>Bruges af</th><th>Status</th><th></th></tr></thead><tbody>' +
             C.list.map(function (c) {

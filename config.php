@@ -45,6 +45,9 @@ defined('TABLE_PREFIX') || define('TABLE_PREFIX', 'klatremusen_');
  *               DNS (dns-01) med Simply.com's API, skriver Apache-vhosts og genindlæser webserveren.
  */
 defined('CERT_MODE') || define('CERT_MODE', 'webhotel');
+// Cron via URL (fx Simply's cronsystem): https://control.MAIN_DOMAIN/musen/cron?key=CRON_KEY
+// Tom = slået fra. Lav en lang tilfældig nøgle: php -r "echo bin2hex(random_bytes(24));"
+defined('CRON_KEY') || define('CRON_KEY', '');
 defined('WEBHOTEL_FOLDER') || define('WEBHOTEL_FOLDER', '');      // fx '/public_html': mappen alle subdomæner skal pege på
 defined('CERT_CHECK_PORT') || define('CERT_CHECK_PORT', 443);
 defined('SIMPLY_API_KEY') || define('SIMPLY_API_KEY', '');        // Simply.com: Konto → API-nøgler

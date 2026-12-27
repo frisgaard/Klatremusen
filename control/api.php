@@ -182,6 +182,8 @@ function control_overview(array $in, array $a): array
         'me' => ['id' => (int)$a['id'], 'name' => $a['name'], 'email' => $a['email']],
         'main_domain' => main_domain(), 'app_path' => app_path(), 'table_prefix' => TABLE_PREFIX,
         'support_minutes' => SUPPORT_SESSION_MINUTES, 'link_minutes' => SUPPORT_LINK_MINUTES,
+        'cron' => ['enabled' => CRON_KEY !== '', 'url' => control_url() . '/cron?key=', 'last_run' => control_setting('cron_url_last_run'),
+                   'staffing_last_run' => control_setting('staffing_last_run')],
         'certs' => ['enabled' => certs_enabled(), 'list' => $certs, 'mode' => cert_mode(), 'folder' => WEBHOTEL_FOLDER, 'api' => SIMPLY_API_KEY !== '', 'last_run' => control_setting('certs_last_run'),
                     'control_host' => control_host(), 'now' => now(),
                     'staging' => str_contains(ACME_DIRECTORY, 'staging')],

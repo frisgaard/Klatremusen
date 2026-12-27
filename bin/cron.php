@@ -6,6 +6,7 @@
  * Tjekker for hver aktiv klub bemandingen STAFFING_ALERT_DAYS dage før hvert event og efterlyser
  * hjælpere på Facebook eller advarer administratorer og koordinatorer pr. mail.
  * Med --club=<subdomæne> køres kun for én klub.
+ * Uden SSH-adgang til crontab kan cron-URL'en bruges i stedet (control/cron.php).
  */
 declare(strict_types=1);
 
@@ -21,11 +22,7 @@ foreach (array_slice($argv, 1) as $a) {
         $only = substr($a, 7);
     }
 }
-each_installation(function (array $inst) use ($only) {
-    if ($only !== null && $inst['slug'] !== $only) {
-        return;
-    }
-    foreach (check_staffing() as $line) {
-        echo date('Y-m-d H:i') . ' [' . $inst['slug'] . '] ' . $line . PHP_EOL;
-    }
+run_staffing_all($only, function (string $line): void {
+    echo date('Y-m-d H:i') . ' ' . $line . PHP_EOL;
 });
+control_setting_set('staffing_last_run', now());

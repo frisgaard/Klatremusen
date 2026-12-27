@@ -37,7 +37,7 @@ if (PHP_SAPI !== 'cli') {
     unset($__ctx);
 }
 
-if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+if (PHP_SAPI !== 'cli' && !defined('KM_NO_SESSION') && session_status() === PHP_SESSION_NONE) {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     // Cookien gælder kun det værtsnavn, den er sat på (intet Domain), så en klubs session

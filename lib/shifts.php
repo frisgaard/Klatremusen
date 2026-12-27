@@ -482,3 +482,19 @@ function check_staffing(): array
     }
     return $log;
 }
+
+/**
+ * Bemandingstjekket for alle aktive klubber (eller kun én). Bruges af bin/cron.php og cron-URL'en.
+ * @param callable(string):void $log
+ */
+function run_staffing_all(?string $only, callable $log): void
+{
+    each_installation(function (array $inst) use ($only, $log) {
+        if ($only !== null && $inst['slug'] !== $only) {
+            return;
+        }
+        foreach (check_staffing() as $line) {
+            $log('[' . $inst['slug'] . '] ' . $line);
+        }
+    });
+}

@@ -362,7 +362,9 @@ function each_installation(callable $fn): void
             $fn($inst);
         } catch (Throwable $e) {
             error_log('[klatremusen] ' . $inst['slug'] . ': ' . $e);
-            fwrite(STDERR, $inst['slug'] . ': ' . $e->getMessage() . PHP_EOL);
+            if (defined('STDERR')) {
+                fwrite(STDERR, $inst['slug'] . ': ' . $e->getMessage() . PHP_EOL);
+            }
         }
     }
     tenant_select(null);

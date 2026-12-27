@@ -212,11 +212,11 @@ const STAFFING_ALERT_DAYS = 4;   // standard for bemandingstjekket (klubben kan 
 ```
 
 ### Cron (bemandingstjek)
-Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun én med `--club=<siteID>`). Den kan kun køres fra kommandolinjen. Læg den i webserverbrugerens crontab, fx én gang i timen:
+Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun én med `--club=<siteID>`). Den kan køres fra kommandolinjen eller via cron-URL'en. Læg den i webserverbrugerens crontab, fx én gang i timen:
 ```
 17 * * * *  php /sti/til/klatremusen/bin/cron.php >> /sti/til/klatremusen/data/cron.log 2>&1
 ```
-Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker.
+Uden cron sendes der hverken Facebook-opslag eller advarsler. Kør den gerne én gang i hånden for at se, at den virker. Kan dit webhotel kun køre cron via en URL, så brug cron-URL'en (se *Simply.com-webhotel*).
 
 ### Simply.com-webhotel (standard: `CERT_MODE = 'webhotel'`)
 På et almindeligt webhotel styrer Simply selv webserveren og certifikaterne, og Simply's API kan hverken oprette subdomæner eller lægge certifikater op (det kan kun liste subdomænerne). Derfor:
@@ -232,12 +232,17 @@ På et almindeligt webhotel styrer Simply selv webserveren og certifikaterne, og
    const WEBHOTEL_FOLDER = '/public_html';   // mappen alle subdomæner skal pege på
    const SIMPLY_API_KEY  = '…';              // valgfri; en nøgle med kun læseadgang er nok
    ```
-6. **Cron via SSH** (`crontab -e`), fx:
+6. **Cron via URL:** Simply's cronsystem kan kun åbne en adresse. Sæt en lang, tilfældig nøgle i `config.local.php`:
+   ```php
+   const CRON_KEY = '…';   // php -r "echo bin2hex(random_bytes(24));"
    ```
-   */5 * * * *  php ~/public_html/musen/bin/certs.php run >> ~/certs.log 2>&1
-   17 * * * *   php ~/public_html/musen/bin/cron.php >> ~/cron.log 2>&1
+   og opret et cronjob i Simply's kontrolpanel under *Website › Cronjobs*, der **hvert 5. minut** åbner
    ```
-   (Stierne afhænger af webhotellet – tjek med `pwd` efter SSH-login.)
+   https://control.klatretech.dk/musen/cron?key=<CRON_KEY>
+   ```
+   Brug præcis den adresse (uden `.php`) – Simply's cron følger ikke viderestillinger. Hver kørsel tjekker subdomæner og HTTPS; bemandingstjekket (Facebook-opslag og advarsler) køres højst én gang i timen. Svaret er en kort tekstlog, og kørslerne skrives også i `data/cron.log`. Uden `CRON_KEY` svarer adressen 404. Nøglen står i adressen og kan derfor havne i webserverens adgangslog; skift den, hvis den er blevet set af andre.
+
+   Har du SSH og `crontab`, kan du i stedet køre `php bin/certs.php run` og `php bin/cron.php` direkte.
 
 Når en klub slettes, fjernes den fra listen, men subdomænet skal slettes i hånden hos Simply.
 
@@ -343,6 +348,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
 | `lib/shifts.php` | Afbud, overtagelse af vagter og bemandingstjek (Facebook/mail) |
 | `bin/cron.php` | Bemandingstjekket, køres af cron |
+| `control/cron.php` | Cron via URL (`/musen/cron?key=…` på kontrolpanelets adresse) til webhoteller uden crontab |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
 | `login.php`, `accept.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode |
 | `users.php` / `assets/users.js` | Brugeradministration |
