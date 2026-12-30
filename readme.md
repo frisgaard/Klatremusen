@@ -211,6 +211,14 @@ const APP_PATH          = '/musen';                      // stien på alle subdo
 const APP_KEY     = '…64 hex-tegn…';                     // php -r "echo bin2hex(random_bytes(32));" – mist den ikke
 const MAIL_FROM   = 'klatremusen <noreply@example.dk>';  // tom = der sendes ingen mails
 
+// Send mails via SMTP med login (anbefalet – mange webhoteller afviser mails fra PHP's mail()).
+// Uden SMTP_HOST bruges mail().
+const SMTP_HOST   = 'smtp.example.dk';
+const SMTP_PORT   = 587;                                 // 587 med 'tls' (STARTTLS) eller 465 med 'ssl'
+const SMTP_SECURE = 'tls';
+const SMTP_USER   = 'noreply@example.dk';                // normalt hele mailadressen
+const SMTP_PASS   = '…';                                 // mailkontoens adgangskode
+
 const DB_HOST      = '127.0.0.1';
 const DB_NAME      = 'klatretech';
 const DB_USER      = 'klatremusen';
@@ -222,6 +230,15 @@ const STAFFING_ALERT_DAYS = 4;   // standard for bemandingstjekket (klubben kan 
 
 // const MAIL_LOG_FILE = __DIR__ . '/data/mail.log';     // skriv alle mails i en logfil (fx til test)
 ```
+
+### Mail
+Mails sendes som almindelig tekst (UTF-8) fra `MAIL_FROM`. Med `SMTP_HOST` logger systemet ind på mailserveren med `SMTP_USER`/`SMTP_PASS` (STARTTLS på port 587 eller SSL på port 465; serverens certifikat tjekkes, og adgangskoden sendes aldrig ukrypteret). Forbindelsen genbruges, når der sendes mange mails på én gang. Brug en rigtig mailkonto på klubbens/hoveddomænets domæne, og lad `MAIL_FROM` være **den samme adresse** som `SMTP_USER` – ellers afviser mange modtagere mailen (SPF/DMARC).
+
+Test opsætningen fra kommandolinjen:
+```
+php bin/control.php mail-test dig@example.dk
+```
+Kommandoen viser afsender og metode og, hvis det fejler, serverens svar (fx forkert login). Fejl ved afsendelse skrives også i fejlloggen (`ERROR_LOG_FILE`) og, for bemandingstjekket, i dets status.
 
 ### Cron (bemandingstjek)
 Bemandingstjekket køres af `bin/cron.php` for alle aktive klubber (eller kun én med `--club=<siteID>`). Den kan køres fra kommandolinjen eller via cron-URL'en. Læg den i webserverbrugerens crontab, fx én gang i timen:
@@ -254,6 +271,16 @@ På et almindeligt webhotel styrer Simply selv webserveren og certifikaterne, og
    const WEBHOTEL_FOLDER = '/public_html';   // mappen alle subdomæner skal pege på
    const SIMPLY_API_KEY  = '…';              // valgfri; en nøgle med kun læseadgang er nok
    ```
+   **Mail:** Simply sender ikke mails fra PHP's `mail()` uden login. Opret en mailkonto (fx `noreply@klatretech.dk`) under *Mail* i Simply's kontrolpanel, og send via den:
+   ```php
+   const MAIL_FROM   = 'Klatremusen <noreply@klatretech.dk>';
+   const SMTP_HOST   = 'smtp.simply.com';   // se Simply's mailopsætning, hvis det ikke virker
+   const SMTP_PORT   = 587;
+   const SMTP_SECURE = 'tls';
+   const SMTP_USER   = 'noreply@klatretech.dk';
+   const SMTP_PASS   = '…';
+   ```
+   og test med `php bin/control.php mail-test dig@example.dk`.
 6. **Cron via URL:** Simply's cronsystem kan kun åbne en adresse. Sæt en lang, tilfældig nøgle i `config.local.php`:
    ```php
    const CRON_KEY = '…';   // php -r "echo bin2hex(random_bytes(24));"
@@ -374,6 +401,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `lib/errors.php` | Fejlvisning og fejllog (APP_DEBUG, ERROR_LOG_FILE) |
 | `bin/cron.php` | Bemandingstjekket, køres af cron |
 | `control/cron.php` | Cron via URL (`/musen/cron?key=…` på kontrolpanelets adresse) til webhoteller uden crontab |
+| `lib/mail.php` | Afsendelse af mails: SMTP med login (STARTTLS/SSL) eller `mail()` |
 | `forgot.php` | Glemt adgangskode: link til ny adgangskode på mail |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
 | `login.php`, `accept.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode |

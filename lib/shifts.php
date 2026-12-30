@@ -474,7 +474,7 @@ function check_staffing(): array
                     . "\n"
                     . "Tildel vagter her: $link\n") || $ok;
             }
-            $detail = $ok ? 'Advarsel sendt pr. mail' : 'Mail kunne ikke sendes (MAIL_FROM er ikke sat)';
+            $detail = $ok ? 'Advarsel sendt pr. mail' : (MAIL_FROM === '' ? 'Mail kunne ikke sendes (MAIL_FROM er ikke sat)' : 'Mail kunne ikke sendes: ' . mb_substr(mail_last_error() ?: 'se fejlloggen', 0, 200));
         }
         db()->prepare('REPLACE INTO staffing_alerts (option_id, channel, ok, missing, detail, sent_at) VALUES (?,?,?,?,?,?)')
             ->execute([$oid, $channel, $ok ? 1 : 0, $s['missing'], $detail, now()]);

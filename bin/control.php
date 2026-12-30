@@ -10,6 +10,7 @@ declare(strict_types=1);
  *   php bin/control.php create-installation <subdomæne> "<klubnavn>" <admin-email> [--domain=eget.domæne.dk]
  *   php bin/control.php import-sqlite <subdomæne> "<klubnavn>" <sti/til/klatremusen.sqlite> [--domain=...]
  *   php bin/control.php htaccess <subdomæne>                   – .htaccess til klubbens eget domæne
+ *   php bin/control.php mail-test <email>                      – send en testmail (tjek SMTP-opsætningen)
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -69,6 +70,25 @@ try {
             $ga = ga_find_by_email(mb_strtolower((string)$a1)) ?: fail("ingen global administrator med e-mail $a1");
             control_db()->prepare('DELETE FROM global_admin_keys WHERE admin_id = ?')->execute([$ga['id']]);
             out("Passkeys er fjernet for {$ga['name']}. En ny registreres ved næste login.");
+            break;
+
+        case 'mail-test':
+            if (!$a1 || !filter_var($a1, FILTER_VALIDATE_EMAIL)) {
+                fail('brug: mail-test <email>');
+            }
+            if (MAIL_FROM === '') {
+                fail('MAIL_FROM er ikke sat i config.local.php');
+            }
+            out('Afsender: ' . MAIL_FROM);
+            out(SMTP_HOST === ''
+                ? 'Metode:   PHP mail() (SMTP_HOST er ikke sat)'
+                : 'Metode:   SMTP ' . SMTP_HOST . ':' . SMTP_PORT . ' (' . SMTP_SECURE . ')' . (SMTP_USER !== '' ? ', login som ' . SMTP_USER : ', uden login'));
+            if (!mail_send($a1, 'Testmail fra ' . APP_NAME, "Hej\n\nDette er en testmail fra " . APP_NAME . ".\nKommer den frem, er mailopsætningen i orden.\n\nÆ Ø Å æ ø å\n")) {
+                fail('mailen kunne ikke sendes: ' . mail_last_error());
+            }
+            out(SMTP_HOST === ''
+                ? 'mail() tog imod mailen. Kommer den ikke frem, så sæt SMTP_HOST, SMTP_USER og SMTP_PASS.'
+                : "Serveren tog imod mailen til $a1. Tjek indbakken (og spam).");
             break;
 
         case 'list':

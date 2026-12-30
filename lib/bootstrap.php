@@ -104,6 +104,14 @@ $__defaults = [
     'FACEBOOK_GRAPH_URL'  => 'https://graph.facebook.com/v19.0',
     // Skriv alle mails til denne fil (én JSON-linje pr. mail) – nyttigt til fejlsøgning
     'MAIL_LOG_FILE'       => '',
+    // Send mails via SMTP med login (fx webhotellets mailserver). Tom SMTP_HOST = PHP's mail().
+    'SMTP_HOST'           => '',
+    'SMTP_PORT'           => 587,
+    'SMTP_SECURE'         => 'tls',   // 'tls' = STARTTLS (port 587), 'ssl' (port 465), 'none'
+    'SMTP_USER'           => '',
+    'SMTP_PASS'           => '',
+    'SMTP_TIMEOUT'        => 15,
+    'SMTP_VERIFY_PEER'    => true,    // tjek serverens certifikat
 ];
 foreach ($__defaults as $__k => $__v) {
     if (!defined($__k)) {
@@ -263,6 +271,7 @@ final class ApiError extends RuntimeException
 }
 
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/mail.php';
 require_once __DIR__ . '/shifts.php';
 require_once __DIR__ . '/publish.php';
 require_once __DIR__ . '/schedule.php';

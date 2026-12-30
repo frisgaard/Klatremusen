@@ -512,11 +512,5 @@ function send_mail(string $to, string $subject, string $body): bool
     if (MAIL_FROM === '') {
         return $logged;
     }
-    $headers = [
-        'From: ' . MAIL_FROM,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: 8bit',
-    ];
-    return @mail($to, mb_encode_mimeheader($subject, 'UTF-8'), $body, implode("\r\n", $headers));
+    return mail_send($to, $subject, $body); // lib/mail.php: SMTP med login eller mail()
 }
