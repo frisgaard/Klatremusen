@@ -123,6 +123,7 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
   5. Ved lige vilkår går vagten til den, der har haft færrest vagter det seneste år (derefter en fast rækkefølge – samme forslag hver gang)
 
   Eksisterende tildelinger bevares; kun ledige pladser fordeles. Et kursus over flere gange med samme instruktør er én vagt, ellers er hver gang en vagt. Ønsket antal instruktører kommer fra kursustypen eller kurset (standard 1). Vagter kan stadig rettes enkeltvis med **Tildel** på kursets side
+- **Enkeltkurser** (fanen på vagtplansiden): kurser med *forslag til datoer*. **🎯 Find bedste dato** finder efter svarfristen de datoer, der kan bemandes bedst, og fordeler vagterne efter samme regler som i vagtplanen. *Ja* tæller som 1. prioritet (primær) og *Hvis nødvendigt* som 2. Der vælges lige så mange datoer, som kursustypen har gange (med fast interval og samme instruktør, hvis kursustypen kræver det). Op til fem forslag vises i rækkefølge: intet overlap med fastlagte kurser, en instruktør på alle gange, færrest manglende, færrest undtagelser, flest primære ønsker, flest ja. Når et forslag gemmes, lukkes afstemningen med datoerne, og de nye vagter sendes på mail
 - **Opgradering:** eksisterende vagtplaner får den seneste svarfrist og tildelingsdato blandt deres kurser, og eksisterende ja-svar på faste kurser bliver til en foreløbig prioritering (ja før *hvis nødvendigt*, ellers efter dato), som instruktørerne kan rette
 - Afstemninger oprettet før typerne fandtes, beholder deres kursus pr. dato (og tekstafstemninger virker stadig)
 - **Kurser** (`categories.php`): kursuskategorierne med navn, farve, standardtidsrum og det **instruktørniveau** kurset kræver (højst ét, valgt i en rulleliste – vælg det laveste niveau, der kan undervise på kurset), ønsket antal instruktører, max antal føl om **hjælpere med sikringskursus** er tilladt, **minimum varighed** (i hele og halve timer), og om kurset **holdes over flere gange** (antal gange, 2–20) – og i så fald om det **skal være samme instruktør på alle gangene**. Koordinatorer og administratorer kan se siden, men kun administratorer kan rette
@@ -140,7 +141,7 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
   - er **hjælpere med sikringskursus tilladt** på kurset (sættes under *Kurser*), **og** er der mindst én instruktør, der ikke er føl, på vagten, lægges en efterlysning på **klubbens Facebook-side**, og administratorer og koordinatorer får besked på mail. Fejler opslaget, får de teksten på mail, så den kan deles manuelt
   - ellers får alle **administratorer og koordinatorer en advarsel pr. mail** – også når hjælpere er tilladt, men der ingen instruktør er, for hjælpere må ikke stå alene uden godkendelse
   - Der sendes kun én besked pr. event. Bliver eventet fuldt bemandet igen, nulstilles det, så et nyt frafald giver en ny besked. Arrangøren kan se advarslen i rækken *Tildelt*
-- **Synlighed:** en almindelig bruger ser kun afstemninger, hvor vedkommende har det krævede niveau for **hver** dato – direkte eller gennem arv. Andre afstemninger vises ikke på forsiden, og linket giver "ingen adgang". Kræver et kursus ingen niveauer, kan alle se det. Koordinatorer og administratorer ser altid alle afstemninger
+- **Synlighed:** en almindelig bruger ser kun afstemninger, hvor vedkommende har det krævede niveau for **hver** dato – direkte eller gennem arv. Andre afstemninger vises ikke på forsiden, og linket giver "ingen adgang". Kræver et kursus ingen niveauer, kan alle se det. Koordinatorer og administratorer ser altid alle afstemninger, men kan kun svare, prioritere og overtage vagter, hvis de selv har de krævede niveauer
 - Svarene **Ja / Hvis nødvendigt / Nej**. "Hvis nødvendigt" kan slås fra
 - Deltagere kan **rette og slette deres eget svar** fra enhver enhed, fordi svaret hører til deres konto
 - **Arrangørpanel** for ejeren og administratorer: redigér titel, kursuskategori, datoer, tidsrum og indstillinger (ændres kategori eller dato, spørges der, om titlen skal være *Kursuskategori - Måned årstal*; svar og tildelinger bevares), tilføj eller slet muligheder, slet svar og kommentarer
@@ -400,6 +401,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `lib/legacy_sqlite.php` | Den gamle SQLite-udgaves migreringer (kun til import) |
 | `lib/auth.php` | Sessioner, roller, 2FA-tilstand, invitationer, backup-koder, rate limiting |
 | `lib/shifts.php` | Afbud, overtagelse af vagter og bemandingstjek (Facebook/mail) |
+| `lib/single.php` / `assets/single.js` | Enkeltkurser: bedste datoer og fordeling af vagter |
 | `lib/schedule.php` | Vagtplanens frister, prioriteter og fordeling af vagter |
 | `prioritize.php`, `assets/prioritize.js` | Prioritering af en vagtplans kurser (1 = primær) |
 | `lib/errors.php` | Fejlvisning og fejllog (APP_DEBUG, ERROR_LOG_FILE) |

@@ -110,7 +110,7 @@ function takeover_block_one(array $c, array $poll, array $user): ?string
     if ((int)$c['user_id'] === (int)$user['id']) {
         return 'Det er din egen vagt.';
     }
-    if (!can_view_poll($poll, $user)) {
+    if (!can_view_poll($poll, $user) || !can_cover_poll($poll, (int)$user['id'])) {
         return 'Du har ikke de instruktørniveauer, kurset kræver.';
     }
     $st = db()->prepare('SELECT 1 FROM assignments WHERE option_id = ? AND user_id = ?');
@@ -217,7 +217,7 @@ function upcoming_events(): array
     $st = db()->prepare("SELECT o.*, p.title, p.location, p.type, p.kind, p.closed, p.final_option_id
         FROM options o JOIN polls p ON p.id = o.poll_id
         WHERE o.date BETWEEN ? AND ?
-          AND (p.kind = 'fixed' OR p.final_option_id = o.id
+          AND (p.kind = 'fixed' OR p.final_option_id = o.id OR o.is_final = 1
                OR EXISTS (SELECT 1 FROM assignments a WHERE a.option_id = o.id)
                OR EXISTS (SELECT 1 FROM assignment_cancellations c WHERE c.option_id = o.id))
         ORDER BY o.date, o.start_time");

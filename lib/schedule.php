@@ -79,19 +79,13 @@ function user_priorities(int $scheduleId, int $userId): array
 }
 
 /**
- * Vagtplanens kurser, som brugeren kan prioritere: færdigmeldte og ikke lukkede, og – for
- * almindelige brugere – kun dem, hvor brugeren har de krævede niveauer.
+ * Vagtplanens kurser, som brugeren kan prioritere: færdigmeldte og ikke lukkede, og kun dem, hvor
+ * brugeren har de krævede niveauer (gælder alle roller).
  */
 function schedule_courses_for(array $s, array $user): array
 {
-    $sql = 'SELECT p.* FROM polls p WHERE p.schedule_id = ? AND p.published_at IS NOT NULL AND p.closed = 0';
-    $args = [$s['id']];
-    if ($user['role'] === 'user') {
-        $sql .= ' AND ' . POLL_COVERABLE_SQL;
-        $args[] = $user['id'];
-    }
-    $st = db()->prepare($sql);
-    $st->execute($args);
+    $st = db()->prepare('SELECT p.* FROM polls p WHERE p.schedule_id = ? AND p.published_at IS NOT NULL AND p.closed = 0 AND ' . POLL_COVERABLE_SQL);
+    $st->execute([$s['id'], (int)$user['id']]);
     $polls = $st->fetchAll();
     $first = [];
     foreach ($polls as $p) {
@@ -128,14 +122,6 @@ function priorities_save(array $s, array $user, array $pollIds): void
     }
     $uid = (int)$user['id'];
     $before = user_priorities((int)$s['id'], $uid);
-    if (can_elevate_further($user)) {
-        // Prioriterede kurser, som først ses med udvidede rettigheder, må ikke forsvinde, uden at man har set dem
-        foreach (schedule_courses_for($s, ['role' => real_role($user)] + $user) as $p) {
-            if (isset($before[$p['id']]) && !isset($courses[$p['id']])) {
-                throw new ApiError('Du har prioriteret kurser, som du kun kan se med udvidede rettigheder. Aktivér dem for at rette dine prioriteter.', 409);
-            }
-        }
-    }
     $db = db();
     $db->beginTransaction();
     try {
@@ -259,7 +245,7 @@ function schedule_allocation(array $s, bool $allowExtra = true): array
                         WHERE r.schedule_id = ? ORDER BY r.user_id, r.priority');
     $st->execute([$sid]);
     foreach ($st->fetchAll() as $r) {
-        if (isset($polls[$r['poll_id']])) {
+        if (isset($polls[$r['poll_id']]) && can_cover_poll($polls[$r['poll_id']], (int)$r['user_id'])) {
             $prio[(int)$r['user_id']][$r['poll_id']] = (int)$r['priority'];
         }
     }
