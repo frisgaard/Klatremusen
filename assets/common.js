@@ -142,32 +142,34 @@ window.klatremusen = (function ($) {
      * Spørgsmål på selve siden i stedet for browserens confirm(), som nogle browsere (især på
      * telefoner og i apps) ikke viser – så svarer den nej uden at spørge. Kan ligge oven på en modal.
      * confirm('Slet?', 'Slet', true).done(ja).fail(nej)   – true = rød knap
+     * noLabel: tekst på nej-knappen. fail får 'no' ved nej-knappen og 'dismiss' ved Escape/klik udenfor.
      */
-    function confirmBox(text, okLabel, danger) {
+    function confirmBox(text, okLabel, danger, noLabel) {
         var d = $.Deferred(), prev = document.activeElement, parts = String(text).split('\n\n');
         var $c = $('<div class="confirm-backdrop"><div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">' +
             '<h2 id="confirm-title"></h2><div class="confirm-text"></div><div class="form-actions">' +
-            '<button type="button" class="btn confirm-no">Annullér</button><button type="button" class="btn confirm-yes"></button></div></div></div>');
+            '<button type="button" class="btn confirm-no"></button><button type="button" class="btn confirm-yes"></button></div></div></div>');
         $c.find('h2').text(parts[0]);
         parts.slice(1).forEach(function (t) { $('<p></p>').text(t).appendTo($c.find('.confirm-text')); });
+        $c.find('.confirm-no').text(noLabel || 'Annullér');
         $c.find('.confirm-yes').text(okLabel || 'OK').addClass(danger ? 'btn-danger' : 'btn-primary');
-        function finish(ok) {
+        function finish(ok, why) {
             document.removeEventListener('keydown', onKey, true);
             $c.remove();
             if (prev && document.contains(prev)) prev.focus();
-            if (ok) d.resolve(); else d.reject();
+            if (ok) d.resolve(); else d.reject(why);
         }
         // Fanges før en underliggende modal, så Escape kun lukker spørgsmålet, og Tab bliver i boksen
         function onKey(e) {
-            if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(false); }
+            if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(false, 'dismiss'); }
             if (e.key === 'Tab') {
                 e.preventDefault();
                 $c.find(document.activeElement === $c.find('.confirm-yes')[0] ? '.confirm-no' : '.confirm-yes').trigger('focus');
             }
         }
         $c.on('click', '.confirm-yes', function () { finish(true); });
-        $c.on('click', '.confirm-no', function () { finish(false); });
-        $c.on('click', function (e) { if (e.target === this) finish(false); });
+        $c.on('click', '.confirm-no', function () { finish(false, 'no'); });
+        $c.on('click', function (e) { if (e.target === this) finish(false, 'dismiss'); });
         document.addEventListener('keydown', onKey, true);
         $c.appendTo('body').find(danger ? '.confirm-no' : '.confirm-yes').trigger('focus');
         return d.promise();
@@ -271,8 +273,25 @@ window.klatremusen = (function ($) {
         return '';
     }
 
+    /** "Marts 2027", "Marts–April 2027" eller "December 2027–Januar 2028" */
+    function monthText(dates) {
+        if (!dates.length) return '';
+        dates = dates.slice().sort();
+        var cap = function (s) { return s.charAt(0).toUpperCase() + s.slice(1); };
+        var a = dates[0].split('-'), b = dates[dates.length - 1].split('-');
+        var ma = cap(MONTHS_LONG[+a[1] - 1]), mb = cap(MONTHS_LONG[+b[1] - 1]);
+        if (a[0] === b[0] && a[1] === b[1]) return ma + ' ' + a[0];
+        return a[0] === b[0] ? ma + '–' + mb + ' ' + a[0] : ma + ' ' + a[0] + '–' + mb + ' ' + b[0];
+    }
+
+    /** Foreslået titel: "<kursuskategori> - <måned> <årstal>" */
+    function courseTitle(name, dates) {
+        var m = monthText(dates);
+        return m ? name + ' - ' + m : name;
+    }
+
     return {
-        numField: numField, hoursText: hoursText, gapText: gapText, hoursBetween: hoursBetween, courseTimeError: courseTimeError,
+        courseTitle: courseTitle, numField: numField, hoursText: hoursText, gapText: gapText, hoursBetween: hoursBetween, courseTimeError: courseTimeError,
         webauthnSupported: webauthnSupported, webauthnCreate: webauthnCreate, webauthnGet: webauthnGet,
         webauthnError: webauthnError,
         esc: esc, richText: richText, parseDate: parseDate, ymd: ymd, fmtDate: fmtDate, fmtTime: fmtTime,

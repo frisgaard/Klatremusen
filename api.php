@@ -554,10 +554,11 @@ function action_get_poll(array $in, array $user): array
 
     $schedule = null;
     if ($poll['schedule_id'] !== null) {
-        $st = $db->prepare('SELECT id, name, deadline, assign_date FROM schedules WHERE id = ?');
+        $st = $db->prepare('SELECT id, name, deadline, assign_date, start_date, end_date FROM schedules WHERE id = ?');
         $st->execute([$poll['schedule_id']]);
         if ($r = $st->fetch()) {
-            $schedule = ['id' => (int)$r['id'], 'name' => $r['name'], 'deadline' => $r['deadline'], 'assign_date' => $r['assign_date']];
+            $schedule = ['id' => (int)$r['id'], 'name' => $r['name'], 'deadline' => $r['deadline'], 'assign_date' => $r['assign_date'],
+                         'start' => $r['start_date'], 'end' => $r['end_date']];
         }
     }
 
@@ -668,23 +669,8 @@ function action_create_poll(array $in, array $user): array
             }
             $options[] = $o[0];
         }
-        $dates = array_column($options, 'date');
-        if (count(array_unique($dates)) !== count($dates)) {
-            throw new ApiError('Gangene skal ligge på forskellige datoer.', 422);
-        }
         usort($options, fn($a, $b) => strcmp($a['date'], $b['date']));
-        // Kursustypen kan kræve et fast interval mellem gangene
-        $g = category_gap($catRow);
-        if ($g['gap_days'] !== null) {
-            $first = new DateTimeImmutable($options[0]['date']);
-            foreach ($options as $i => $o) {
-                $want = $first->modify('+' . ($i * $g['gap_days']) . ' days')->format('Y-m-d');
-                if ($o['date'] !== $want) {
-                    throw new ApiError($catRow['name'] . ' holdes ' . gap_text($g['gap'], $g['gap_unit']) . ': gang ' . ($i + 1)
-                        . ' skal ligge ' . $want . ', når gang 1 ligger ' . $options[0]['date'] . '.', 422);
-                }
-            }
-        }
+        check_session_dates($options, $catRow);
         foreach ($options as $o) {
             if ($o['date'] < $schedule['start_date'] || $o['date'] > $schedule['end_date']) {
                 throw new ApiError('Datoen ' . $o['date'] . ' ligger uden for vagtplanen ' . $schedule['name'] . '.', 422);
@@ -723,6 +709,27 @@ function action_create_poll(array $in, array $user): array
         throw $e;
     }
     return ['id' => $id, 'conflicts' => count($warnings)];
+}
+
+/** Gangene på et fast kursus (sorteret efter dato): forskellige datoer og kursustypens faste interval */
+function check_session_dates(array $options, array $catRow): void
+{
+    $dates = array_column($options, 'date');
+    if (count(array_unique($dates)) !== count($dates)) {
+        throw new ApiError('Gangene skal ligge på forskellige datoer.', 422);
+    }
+    $g = category_gap($catRow);
+    if ($g['gap_days'] === null || count($options) !== (int)$catRow['sessions']) {
+        return;
+    }
+    $first = new DateTimeImmutable($options[0]['date']);
+    foreach ($options as $i => $o) {
+        $want = $first->modify('+' . ($i * $g['gap_days']) . ' days')->format('Y-m-d');
+        if ($o['date'] !== $want) {
+            throw new ApiError($catRow['name'] . ' holdes ' . gap_text($g['gap'], $g['gap_unit']) . ': gang ' . ($i + 1)
+                . ' skal ligge ' . $want . ', når gang 1 ligger ' . $options[0]['date'] . '.', 422);
+        }
+    }
 }
 
 /** Faste kurser: svarfrist og tildelingsdato kommer fra vagtplanen */
@@ -853,7 +860,7 @@ function action_schedules_list(array $in, array $user): array
                 (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'pending') AS pending,
                 o.instructors_wanted AS wanted
             FROM polls p JOIN options o ON o.poll_id = p.id
-            WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time")->fetchAll();
+            WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time, p.title")->fetchAll();
     $gang = [];
     foreach ($rows as $r) {
         $gang[$r['id']] = ($gang[$r['id']] ?? 0) + 1;   // rækkerne er sorteret efter dato
@@ -1024,36 +1031,187 @@ function action_update_poll(array $in, array $user): array
         $in = schedule_deadline_input(find_schedule((int)$poll['schedule_id']), $in, false);
     }
     $s = parse_settings($in);
-    if ($poll['kind'] === 'fixed') {
-        $date = fetch_options($poll)[0]['date'] ?? null;   // sorteret efter dato: første gang
-        if ($date !== null && $s['assign_date'] > $date) {
-            throw new ApiError('Vagterne skal tildeles senest på ' . ((int)$poll['sessions'] > 1 ? 'første kursusdag.' : 'kursusdagen.'), 422);
+    db()->beginTransaction();
+    try {
+        $conflicts = $poll['type'] === 'date' ? update_poll_dates($poll, $in) : [];
+        if ($poll['kind'] === 'fixed') {
+            $date = fetch_options($poll)[0]['date'] ?? null;   // sorteret efter dato: første gang
+            if ($date !== null && $s['assign_date'] > $date) {
+                throw new ApiError('Vagterne tildeles ' . $s['assign_date'] . ' – ' . ((int)$poll['sessions'] > 1 ? 'første kursusdag' : 'kursusdagen')
+                    . ' skal ligge på eller efter den dato.', 422);
+            }
         }
+        // Hvis "måske" slås fra, konverteres eksisterende "måske" til "nej"
+        if (!$s['allow_maybe'] && $poll['allow_maybe']) {
+            db()->prepare('UPDATE votes SET value = 0 WHERE value = 1 AND option_id IN (SELECT id FROM options WHERE poll_id = ?)')
+                ->execute([$poll['id']]);
+        }
+        db()->prepare('UPDATE polls SET title=?, description=?, location=?, author_name=?, allow_maybe=?, hide_results=?,
+                       limit_per_option=?, deadline=?, assign_date=?, updated_at=? WHERE id=?')
+            ->execute([$title, $description, $location, $author, $s['allow_maybe'], $s['hide_results'],
+                       $s['limit_per_option'], $s['deadline'], $s['assign_date'], now(), $poll['id']]);
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollBack();
+        throw $e;
     }
-    // Forslag til datoer: kategorien gælder hele afstemningen og kan skiftes her
-    if ($poll['kind'] === 'suggest' && array_key_exists('category_id', $in)) {
+    return ['conflicts' => $conflicts];
+}
+
+/**
+ * Ret kategori, datoer og tidsrum på en datoafstemning. $in['options'] er [{id, date, start, end, all_day}];
+ * datoer, der ikke er med, beholdes. Svar og tildelinger følger datoens id og bevares. Kun det, der er
+ * ændret, tjekkes, så ældre datoer ikke spærrer for andre rettelser.
+ * Returnerer overlap med andre afstemninger (faste kurser afvises i stedet ved overlap).
+ */
+function update_poll_dates(array $poll, array $in): array
+{
+    $fixed = $poll['kind'] === 'fixed';
+    $oldCat = $poll['category_id'] !== null ? (int)$poll['category_id'] : null;
+    $cat = $oldCat;
+    if ($poll['kind'] !== null && array_key_exists('category_id', $in)) {
         $cat = in_category(['category' => $in['category_id']]);
         if ($cat === null) {
             throw new ApiError('Vælg en kursuskategori.', 422);
         }
-        if ($cat !== (int)$poll['category_id']) {
-            foreach (fetch_options($poll) as $o) {
-                set_option_category($o, $cat);
-            }
-            db()->prepare('UPDATE polls SET category_id = ? WHERE id = ?')->execute([$cat, $poll['id']]);
+    }
+    $catChanged = $cat !== $oldCat;
+    $existing = array_column(fetch_options($poll), null, 'id');
+
+    $sent = [];
+    $new = [];
+    foreach (is_array($in['options'] ?? null) ? array_values($in['options']) : [] as $r) {
+        $r = is_array($r) ? $r : [];
+        $id = (int)($r['id'] ?? 0);
+        if ($id === 0 && $fixed) {
+            $new[] = $r;
+        } elseif (!isset($existing[$id]) || isset($sent[$id])) {
+            throw new ApiError('En af datoerne findes ikke længere. Genindlæs siden og prøv igen.', 409);
+        } else {
+            $sent[$id] = $r;
         }
     }
 
-    // Hvis "måske" slås fra, konverteres eksisterende "måske" til "nej"
-    if (!$s['allow_maybe'] && $poll['allow_maybe']) {
-        db()->prepare('UPDATE votes SET value = 0 WHERE value = 1 AND option_id IN (SELECT id FROM options WHERE poll_id = ?)')
-            ->execute([$poll['id']]);
+    // Antal gange og "samme instruktør" følger kursustypen, når den skiftes
+    $sessions = (int)$poll['sessions'];
+    $same = (int)$poll['same_instructor'];
+    $remove = [];
+    if ($fixed && $catChanged) {
+        $row = categories_all()[$cat];
+        $sessions = max(1, (int)$row['sessions']);
+        $same = $sessions > 1 && (int)$row['same_instructor'] === 1 ? 1 : 0;
+        if (($sessions !== (int)$poll['sessions'] || $same !== (int)$poll['same_instructor']) && poll_answer_count($poll['id']) > 0) {
+            throw new ApiError('Der er allerede svaret, og ' . $row['name'] . ' har et andet antal gange eller andre regler om samme instruktør. '
+                . 'Opret et nyt kursus i stedet, eller slet svarene først.', 409);
+        }
+        if (count($existing) > $sessions) {
+            $remove = array_keys(array_diff_key($existing, $sent));
+        }
     }
-    db()->prepare('UPDATE polls SET title=?, description=?, location=?, author_name=?, allow_maybe=?, hide_results=?,
-                   limit_per_option=?, deadline=?, assign_date=?, updated_at=? WHERE id=?')
-        ->execute([$title, $description, $location, $author, $s['allow_maybe'], $s['hide_results'],
-                   $s['limit_per_option'], $s['deadline'], $s['assign_date'], now(), $poll['id']]);
-    return [];
+    if ($new && !$catChanged) {
+        throw new ApiError('Antallet af gange følger kursustypen og kan ikke ændres.', 422);
+    }
+
+    // Byg de rettede datoer
+    $final = [];
+    $changed = [];
+    $i = 0;
+    foreach ($existing as $id => $o) {
+        if (in_array($id, $remove, true)) {
+            continue;
+        }
+        $i++;
+        $now = ['date' => $o['date'], 'start' => $o['start_time'], 'end' => $o['end_time']];
+        $optCat = $poll['kind'] !== null ? $cat : ($o['category_id'] !== null ? (int)$o['category_id'] : null);
+        if (isset($sent[$id])) {
+            $r = $sent[$id];
+            $want = ['date' => trim((string)($r['date'] ?? '')), 'start' => trim((string)($r['start'] ?? '')) ?: null, 'end' => trim((string)($r['end'] ?? '')) ?: null];
+            if ($want !== $now || $catChanged) {
+                $want = update_option_times($r, $optCat, $i, count($existing));
+            }
+        } elseif ($catChanged) {
+            set_option_category($o, $cat);   // uden nye tider: standardtider følger den nye kategori
+            $st = db()->prepare('SELECT date, start_time AS start, end_time AS end FROM options WHERE id = ?');
+            $st->execute([$id]);
+            $want = $st->fetch();
+        } else {
+            $want = $now;
+        }
+        if ($want !== $now || $catChanged) {
+            $changed[$id] = $want + ['old_date' => $o['date']];
+        }
+        $final[] = $want + ['id' => $id, 'category' => $optCat];
+    }
+    foreach ($new as $r) {
+        $final[] = update_option_times($r, $cat, count($final) + 1, $sessions) + ['id' => 0, 'category' => $cat];
+    }
+    if (!$changed && !$new && !$remove) {
+        return [];
+    }
+
+    $today = date('Y-m-d');
+    $touched = array_values(array_filter($final, fn($o) => $o['id'] === 0 || isset($changed[$o['id']])));
+    foreach ($touched as $o) {
+        $moved = $o['id'] === 0 || $changed[$o['id']]['old_date'] !== $o['date'];
+        if ($moved && $o['date'] < $today) {
+            throw new ApiError('Datoen ' . $o['date'] . ' er overstået.', 422);
+        }
+    }
+    $keys = array_map(fn($o) => $o['date'] . '|' . $o['start'] . '|' . $o['end'] . '|' . $o['category'], $final);
+    if (count(array_unique($keys)) !== count($keys)) {
+        throw new ApiError('To af datoerne er ens.', 422);
+    }
+    if ($fixed) {
+        if (count($final) !== $sessions) {
+            throw new ApiError(category_label($cat) . ' holdes over ' . $sessions . ($sessions === 1 ? ' gang' : ' gange') . '. Angiv en dato for hver gang.', 422);
+        }
+        usort($final, fn($a, $b) => strcmp($a['date'], $b['date']));
+        check_session_dates($final, categories_all()[$cat]);
+        $schedule = $poll['schedule_id'] !== null ? find_schedule((int)$poll['schedule_id']) : null;
+        foreach ($touched as $o) {
+            if ($schedule && ($o['date'] < $schedule['start_date'] || $o['date'] > $schedule['end_date'])) {
+                throw new ApiError('Datoen ' . $o['date'] . ' ligger uden for vagtplanen ' . $schedule['name'] . '.', 422);
+            }
+        }
+    }
+    // Kun datoer, der er flyttet eller har fået et nyt tidsrum, kan give nye overlap
+    $slots = array_values(array_filter($touched, fn($o) => $o['id'] === 0
+        || [$o['date'], $o['start'], $o['end']] !== [$existing[$o['id']]['date'], $existing[$o['id']]['start_time'], $existing[$o['id']]['end_time']]));
+    $conflicts = $poll['kind'] !== null ? find_conflicts($slots, $poll['id']) : [];
+    if ($fixed && $conflicts) {
+        throw new ApiError('Tidspunktet er allerede booket: ' . conflict_text($conflicts), 409);
+    }
+
+    $upd = db()->prepare('UPDATE options SET date = ?, start_time = ?, end_time = ?, category_id = ? WHERE id = ?');
+    foreach ($final as $o) {
+        if ($o['id'] !== 0 && isset($changed[$o['id']])) {
+            $upd->execute([$o['date'], $o['start'], $o['end'], $o['category'], $o['id']]);
+            if ($changed[$o['id']]['old_date'] !== $o['date']) {
+                // Bemandingstjekket må advare igen for den nye dato
+                db()->prepare('DELETE FROM staffing_alerts WHERE option_id = ?')->execute([$o['id']]);
+            }
+        }
+    }
+    foreach ($remove as $id) {
+        db()->prepare('DELETE FROM options WHERE id = ? AND poll_id = ?')->execute([$id, $poll['id']]);
+        db()->prepare('UPDATE polls SET final_option_id = NULL WHERE id = ? AND final_option_id = ?')->execute([$poll['id'], $id]);
+    }
+    insert_options($poll['id'], array_map(fn($o) => $o + ['label' => ''], array_values(array_filter($final, fn($o) => $o['id'] === 0))), count($existing));
+    if ($catChanged) {
+        db()->prepare('UPDATE polls SET category_id = ?, sessions = ?, same_instructor = ? WHERE id = ?')->execute([$cat, $sessions, $same, $poll['id']]);
+    }
+    return $conflicts;
+}
+
+/** Valider én rettet dato. Returnerer [date, start, end]. */
+function update_option_times(array $r, ?int $cat, int $no, int $count): array
+{
+    try {
+        $o = normalize_options('date', [['category' => $cat] + $r])[0];
+    } catch (ApiError $e) {
+        throw new ApiError(($count > 1 ? 'Dato ' . $no . ': ' : '') . $e->getMessage(), $e->getCode());
+    }
+    return ['date' => $o['date'], 'start' => $o['start'], 'end' => $o['end']];
 }
 
 function action_add_options(array $in, array $user): array
@@ -1061,7 +1219,7 @@ function action_add_options(array $in, array $user): array
     $poll = load_poll_for($in, $user);
     require_manage($poll, $user);
     if ($poll['kind'] === 'fixed') {
-        throw new ApiError('Et fast kursus har faste datoer, som ikke kan ændres.', 409);
+        throw new ApiError('Et fast kursus har et fast antal gange. Ret datoerne under "Rediger".', 409);
     }
     $existing = fetch_options($poll);
     $raw = $in['options'] ?? null;
