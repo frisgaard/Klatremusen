@@ -671,6 +671,18 @@ function action_create_poll(array $in, array $user): array
             throw new ApiError('Gangene skal ligge på forskellige datoer.', 422);
         }
         usort($options, fn($a, $b) => strcmp($a['date'], $b['date']));
+        // Kursustypen kan kræve et fast interval mellem gangene
+        $g = category_gap($catRow);
+        if ($g['gap_days'] !== null) {
+            $first = new DateTimeImmutable($options[0]['date']);
+            foreach ($options as $i => $o) {
+                $want = $first->modify('+' . ($i * $g['gap_days']) . ' days')->format('Y-m-d');
+                if ($o['date'] !== $want) {
+                    throw new ApiError($catRow['name'] . ' holdes ' . gap_text($g['gap'], $g['gap_unit']) . ': gang ' . ($i + 1)
+                        . ' skal ligge ' . $want . ', når gang 1 ligger ' . $options[0]['date'] . '.', 422);
+                }
+            }
+        }
         foreach ($options as $o) {
             if ($o['date'] < $schedule['start_date'] || $o['date'] > $schedule['end_date']) {
                 throw new ApiError('Datoen ' . $o['date'] . ' ligger uden for vagtplanen ' . $schedule['name'] . '.', 422);
@@ -2147,7 +2159,7 @@ function action_categories_list(array $in, array $user): array
         'helpers_allowed' => (bool)$c['helpers_allowed'],
         'min_hours' => $c['min_hours'] !== null ? (float)$c['min_hours'] : null,
         'sessions' => (int)$c['sessions'], 'same_instructor' => (bool)$c['same_instructor'],
-    ], categories_all()));
+    ] + category_gap($c), categories_all()));
     return ['categories' => $cats, 'levels' => all_levels(), 'colors' => CATEGORY_COLORS, 'can_edit' => is_site_admin($user)];
 }
 
@@ -2196,12 +2208,24 @@ function action_category_save(array $in, array $user): array
     // Holdes over flere gange (2–20), evt. med samme instruktør på alle gange
     $sessions = 1;
     $same = 0;
+    $gap = null;
+    $gapUnit = null;
     if (in_bool($in, 'multi_session')) {
         $sessions = filter_var($in['sessions'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 2, 'max_range' => 20]]);
         if ($sessions === false) {
             throw new ApiError('Antal gange skal være et helt tal mellem 2 og 20.', 422);
         }
         $same = in_bool($in, 'same_instructor') ? 1 : 0;
+        // Fast interval mellem gangene (tomt = frie datoer)
+        $rawGap = trim((string)($in['gap'] ?? ''));
+        if ($rawGap !== '') {
+            $gapUnit = ($in['gap_unit'] ?? 'day') === 'week' ? 'week' : 'day';
+            $max = $gapUnit === 'week' ? 26 : 180;
+            $gap = filter_var($rawGap, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => $max]]);
+            if ($gap === false) {
+                throw new ApiError('Tiden mellem gangene skal være et helt tal mellem 1 og ' . $max . ($gapUnit === 'week' ? ' uger.' : ' dage.'), 422);
+            }
+        }
     }
     $st = db()->prepare('SELECT 1 FROM categories WHERE name = ? AND id != ?');
     $st->execute([$name, $id]);
@@ -2215,16 +2239,16 @@ function action_category_save(array $in, array $user): array
         if ($id > 0) {
             $st = $db->prepare('UPDATE categories SET name = ?, color = ?, default_start = ?, default_end = ?,
                                 instructors_wanted = ?, trainees_max = ?, helpers_allowed = ?,
-                                min_hours = ?, sessions = ?, same_instructor = ? WHERE id = ?');
-            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $minHours, $sessions, $same, $id]);
+                                min_hours = ?, sessions = ?, same_instructor = ?, session_gap = ?, session_gap_unit = ? WHERE id = ?');
+            $st->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $minHours, $sessions, $same, $gap, $gapUnit, $id]);
             if ($st->rowCount() === 0) {
                 throw new ApiError('Kursuskategorien findes ikke.', 404);
             }
         } else {
             $pos = (int)$db->query('SELECT COALESCE(MAX(position), 0) + 1 FROM categories')->fetchColumn();
             $db->prepare('INSERT INTO categories (name, color, default_start, default_end, instructors_wanted, trainees_max, helpers_allowed,
-                          min_hours, sessions, same_instructor, position, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $minHours, $sessions, $same, $pos, now()]);
+                          min_hours, sessions, same_instructor, session_gap, session_gap_unit, position, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+               ->execute([$name, $color, $start ?: null, $end ?: null, $wanted, $traineesMax, $helpers, $minHours, $sessions, $same, $gap, $gapUnit, $pos, now()]);
             $id = (int)$db->lastInsertId();
         }
         $db->prepare('DELETE FROM category_levels WHERE category_id = ?')->execute([$id]);

@@ -49,7 +49,7 @@ $(function () {
     function course(c) {
         var p = [];
         p.push(c.min_hours ? 'min. ' + A.hoursText(c.min_hours) : '<span class="muted">intet minimum</span>');
-        p.push(c.sessions > 1 ? c.sessions + ' gange' + (c.same_instructor ? ', samme instruktør' : '') : '1 gang');
+        p.push(c.sessions > 1 ? c.sessions + ' gange' + (c.gap ? ' ' + A.gapText(c.gap, c.gap_unit) : '') + (c.same_instructor ? ', samme instruktør' : '') : '1 gang');
         return p.join(' · ');
     }
 
@@ -78,7 +78,10 @@ $(function () {
             '<span class="muted small">I hele og halve timer. Tidsrummet på hver kursusdato skal mindst være så langt.</span>' +
             '<label class="check"><input type="checkbox" name="multi_session"> Kurset holdes over flere gange</label>' +
             '<div class="multi-session" hidden><div class="field-row">' +
-            '<label class="field"><span>Antal gange</span><input type="number" name="sessions" min="2" max="20" step="1" inputmode="numeric"></label></div>' +
+            '<label class="field"><span>Antal gange</span><input type="number" name="sessions" min="2" max="20" step="1" inputmode="numeric"></label>' +
+            '<label class="field"><span>Tid mellem gangene</span><span class="gap-input">' + A.numField('gap', null, 'Frie datoer') +
+            '<select name="gap_unit" aria-label="Enhed"><option value="day">dage</option><option value="week" selected>uger</option></select></span></label></div>' +
+            '<span class="muted small gap-hint">Fx 1 uge = samme ugedag hver uge. Med et interval vælger arrangøren kun datoen for 1. gang, og de næste gange beregnes. Tomt felt = arrangøren vælger hver dato frit.</span>' +
             '<label class="check"><input type="checkbox" name="same_instructor"> Det SKAL være samme instruktør på alle gangene</label>' +
             '<span class="muted small">Et fast kursus af denne type får en dato og et tidsrum pr. gang. Med samme instruktør tildeles instruktører og føl hele kurset på én gang – kun dem, der har sagt ja til alle gangene – og afbud gælder hele kurset.</span></div>' +
             '<div class="field-row">' +
@@ -101,6 +104,8 @@ $(function () {
             f.multi_session.checked = c.sessions > 1;
             f.sessions.value = c.sessions > 1 ? c.sessions : '';
             f.same_instructor.checked = !!c.same_instructor;
+            f.gap.value = c.gap || '';
+            f.gap_unit.value = c.gap_unit || 'week';
             if (f.level_id) f.level_id.value = c.level_ids.length ? String(c.level_ids[0]) : '';
         }
         function multi() {
@@ -116,6 +121,7 @@ $(function () {
                 instructors_wanted: f.instructors_wanted.value, trainees_max: f.trainees_max.value,
                 helpers_allowed: f.helpers_allowed.checked, min_hours: f.min_hours.value,
                 multi_session: f.multi_session.checked, sessions: f.sessions.value, same_instructor: f.same_instructor.checked,
+                gap: f.gap.value, gap_unit: f.gap_unit.value,
                 level_id: f.level_id ? f.level_id.value : ''
             }).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
         });

@@ -156,6 +156,15 @@ function tenant_migrate(PDO $pdo): void
         tenant_migrate_v3($pdo);
         set_schema_version($pdo, 3);
     }
+    if ($v < 4) {
+        // Kurser over flere gange: fast interval mellem gangene (antal dage eller uger)
+        $cols = $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                             AND TABLE_NAME = " . $pdo->quote($pdo->tablePrefix . 'categories'))->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('session_gap', $cols, true)) {
+            $pdo->exec("ALTER TABLE categories ADD COLUMN session_gap INT NULL, ADD COLUMN session_gap_unit VARCHAR(5) NULL");
+        }
+        set_schema_version($pdo, 4);
+    }
 }
 
 /**

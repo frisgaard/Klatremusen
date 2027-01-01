@@ -202,6 +202,12 @@ window.klatremusen = (function ($) {
     });
 
     /** 2 -> "2 timer", 2.5 -> "2,5 timer", 1 -> "1 time" */
+    /** "hver uge", "hver 2. uge", "hver 3. dag" */
+    function gapText(n, unit) {
+        var w = unit === 'week' ? 'uge' : 'dag';
+        return n === 1 ? 'hver ' + w : 'hver ' + n + '. ' + w;
+    }
+
     function hoursText(h) {
         return String(h).replace('.', ',') + (h === 1 ? ' time' : ' timer');
     }
@@ -231,7 +237,7 @@ window.klatremusen = (function ($) {
     }
 
     return {
-        numField: numField, hoursText: hoursText, hoursBetween: hoursBetween, courseTimeError: courseTimeError,
+        numField: numField, hoursText: hoursText, gapText: gapText, hoursBetween: hoursBetween, courseTimeError: courseTimeError,
         webauthnSupported: webauthnSupported, webauthnCreate: webauthnCreate, webauthnGet: webauthnGet,
         webauthnError: webauthnError,
         esc: esc, richText: richText, parseDate: parseDate, ymd: ymd, fmtDate: fmtDate, fmtTime: fmtTime,

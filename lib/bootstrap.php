@@ -187,7 +187,28 @@ function categories_public(): array
         'trainees_max' => $c['trainees_max'] !== null ? (int)$c['trainees_max'] : null,
         'min_hours' => $c['min_hours'] !== null ? (float)$c['min_hours'] : null,
         'sessions' => (int)$c['sessions'], 'same_instructor' => (bool)$c['same_instructor'],
-    ], categories_all()));
+    ] + category_gap($c), categories_all()));
+}
+
+/**
+ * Fast interval mellem gangene på et kursus over flere gange:
+ * gap (antal), gap_unit ('day' eller 'week') og gap_days (i dage), eller null hvis datoerne er frie.
+ */
+function category_gap(array $c): array
+{
+    $n = isset($c['session_gap']) ? (int)$c['session_gap'] : 0;
+    $unit = ($c['session_gap_unit'] ?? '') === 'week' ? 'week' : 'day';
+    if ((int)$c['sessions'] < 2 || $n < 1) {
+        return ['gap' => null, 'gap_unit' => null, 'gap_days' => null];
+    }
+    return ['gap' => $n, 'gap_unit' => $unit, 'gap_days' => $unit === 'week' ? $n * 7 : $n];
+}
+
+/** "hver 7. dag", "hver uge", "hver 2. uge", "hver dag" */
+function gap_text(int $n, string $unit): string
+{
+    $w = $unit === 'week' ? 'uge' : 'dag';
+    return $n === 1 ? "hver $w" : "hver $n. $w";
 }
 
 /** Timer på dansk: 2 -> "2 timer", 2.5 -> "2,5 timer", 1 -> "1 time" */

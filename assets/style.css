@@ -414,3 +414,5 @@ textarea.htaccess { width: 100%; white-space: pre; word-break: normal; }
 .cell.prio { font-weight: 700; }
 .modal.modal-wide { width: min(1000px, 100%); }
 .nowrap { white-space: nowrap; }
+.gap-input { display: flex; gap: 6px; align-items: center; } .gap-input input { width: 8em; }
+.fs-date[readonly] { background: var(--bg); color: var(--muted); }

@@ -76,9 +76,27 @@ $(function () {
             r.all_day = !!(c && !c.start);
         });
         lastCat = c;
+        applyGap();
         renderFixed();
         checkSoon();
     });
+
+    /* Fast interval mellem gangene: gang 2, 3 … beregnes ud fra gang 1, og tiderne følger gang 1,
+       så længe arrangøren ikke selv har rettet dem på den enkelte gang */
+    function gapDays() { var c = category(); return c && c.gap_days ? c.gap_days : 0; }
+    function addDays(ymd, n) {
+        var p = ymd.split('-');
+        return A.ymd(new Date(+p[0], +p[1] - 1, +p[2] + n));
+    }
+    function applyGap() {
+        var g = gapDays(), first = fixedRows[0];
+        if (!g || !first) return;
+        fixedRows.forEach(function (r, i) {
+            if (!i) return;
+            r.date = first.date ? addDays(first.date, i * g) : '';
+            if (!r.ownTime) { r.start = first.start; r.end = first.end; r.all_day = first.all_day; }
+        });
+    }
 
     /* ---------- Fast kursus: én dato og ét tidsrum pr. gang ---------- */
     function dateBounds() {
@@ -108,7 +126,9 @@ $(function () {
         var $box = $('#fixed-sessions');
         if (!$box.length) return;
         var c = category(), n = fixedRows.length, b = dateBounds();
+        var g = gapDays();
         $('#fixed-info').html(c ? (n > 1 ? '🔁 ' + esc(c.name) + ' holdes over <strong>' + n + ' gange</strong>' +
+            (g ? ' <strong>' + esc(A.gapText(c.gap, c.gap_unit)) + '</strong> – vælg datoen for 1. gang, så beregnes de næste' : '') +
             (c.same_instructor ? ' – med <strong>samme instruktør på alle gange</strong>' : '') + '. ' : '') +
             (c.min_hours ? 'Hver gang skal vare mindst <strong>' + esc(A.hoursText(c.min_hours)) + '</strong>.' : '') : 'Vælg en kursuskategori i trin 2.');
         $box.html(fixedRows.map(function (r, i) {
@@ -116,7 +136,8 @@ $(function () {
             return '<div class="fixed-session" data-i="' + i + '">' +
                 (n > 1 ? '<strong class="session-no">Gang ' + (i + 1) + '</strong>' : '') +
                 '<div class="field-row">' +
-                '<label class="field"><span>Dato <em>*</em></span><input type="date" class="fs-date" value="' + esc(r.date) + '" min="' + b.min + '"' + (b.max ? ' max="' + b.max + '"' : '') + '></label>' +
+                '<label class="field"><span>Dato <em>*</em></span><input type="date" class="fs-date" value="' + esc(r.date) + '" min="' + b.min + '"' + (b.max ? ' max="' + b.max + '"' : '') +
+                (g && i ? ' readonly tabindex="-1" title="Beregnes ud fra 1. gang"' : '') + '></label>' +
                 '<label class="field"><span>Fra <em>*</em></span><input type="time" class="fs-start" value="' + esc(r.all_day ? '' : r.start) + '"' + (r.all_day ? ' disabled' : '') + '></label>' +
                 '<label class="field"><span>Til <em>*</em></span><input type="time" class="fs-end" value="' + esc(r.all_day ? '' : r.end) + '"' + (r.all_day ? ' disabled' : '') + '></label>' +
                 (c && !c.start ? '<label class="check fs-allday-wrap"><input type="checkbox" class="fs-allday"' + (r.all_day ? ' checked' : '') + '> Hele dagen</label>' : '') +
@@ -132,6 +153,18 @@ $(function () {
         .on('input change', '.fs-date, .fs-start, .fs-end', function () {
             var $r = $(this).closest('.fixed-session'), i = $r.data('i'), r = fixedRows[i];
             r.date = $r.find('.fs-date').val(); r.start = $r.find('.fs-start').val(); r.end = $r.find('.fs-end').val();
+            if (i && $(this).is('.fs-start, .fs-end')) r.ownTime = true;
+            if (!i && gapDays()) {
+                // Opdatér de beregnede gange uden at gentegne gang 1 (så fokus bliver i feltet)
+                applyGap();
+                fixedRows.forEach(function (o, j) {
+                    if (!j) return;
+                    var $o = $('.fixed-session[data-i="' + j + '"]');
+                    $o.find('.fs-date').val(o.date);
+                    if (!o.ownTime && !o.all_day) { $o.find('.fs-start').val(o.start); $o.find('.fs-end').val(o.end); }
+                    $o.find('.fs-error').text(rowError(o, j));
+                });
+            }
             $r.find('.fs-error').text(rowError(r, i));
             checkSoon();
         })
@@ -139,6 +172,7 @@ $(function () {
             var i = $(this).closest('.fixed-session').data('i'), r = fixedRows[i];
             r.all_day = this.checked;
             r.start = r.end = '';
+            if (i) r.ownTime = true; else applyGap();
             renderFixed();
             if (!r.all_day) $('.fixed-session[data-i="' + i + '"] .fs-start').trigger('focus');
             checkSoon();
