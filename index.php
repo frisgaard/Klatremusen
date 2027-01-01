@@ -120,6 +120,9 @@ page_header(APP_NAME, 'page-home');
     <?php endif; ?>
 </section>
 
+<?php if (real_role($user) === 'admin' && !is_support($user) && ($signups = signup_pending_count())): ?>
+<p class="alert">👋 <?= $signups === 1 ? '1 tilmelding venter' : $signups . ' tilmeldinger venter' ?> på godkendelse. <a href="users">Se tilmeldinger</a></p>
+<?php endif; ?>
 <?php if (can_create_polls($user)): ?>
 <section class="card">
     <h2>Mine afstemninger</h2>

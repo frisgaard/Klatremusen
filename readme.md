@@ -30,6 +30,7 @@ Fra en demo-klub med opdigtede medlemmer.
 
 - **Udvidede rettigheder aktiveres efter behov:** administratorer og koordinatorer har almindelige brugerrettigheder, når de logger ind, og ser klubben som en almindelig bruger med deres egne niveauer. I bjælken øverst aktiverer de selv deres rolle i **0,5–4 timer** (standard 4). Koordinatorer kan aktivere *Koordinator*; administratorer kan vælge *Administrator* eller *Koordinator*. Rettighederne bortfalder, når tiden er gået, ved *Afslut nu* og ved log ud. Aktiveringen gælder kun den browser, den er lavet i
 - Kun **administratorer** kan invitere brugere og ændre andre brugeres rolle, navn og e-mail. De kan også sende links til ny adgangskode, nulstille sikkerhedsnøgler og slette brugere.
+- **Tilmeldingslink:** under **Brugere** kan en administrator lave ét link (7, 30 eller 90 dage, eller uden udløb) til en fælles besked. Alle med linket kan skrive navn og e-mail. En administrator godkender én eller flere ad gangen og vælger instruktørniveauer; derefter får personen en almindelig invitation på mail og opretter sin konto som bruger. Linket kan lukkes eller udskiftes når som helst. Administratorerne får en mail ved den første tilmelding i en bølge. Der kan højst vente 300 tilmeldinger, og siden afslører ikke, om en e-mail allerede har en konto
 - Man kan **ikke slette sig selv** eller ændre sin egen rolle, og **den sidste administrator** kan hverken slettes eller degraderes.
 - **Administratorer og koordinatorer skal bruge to-faktor-login:** adgangskode + **FIDO2/WebAuthn-sikkerhedsnøgle** (YubiKey, Windows Hello, Touch ID eller en passkey på telefonen). De får desuden **10 backup-koder**, som hver kun virker én gang. Første nøgle registreres ved første login. Indtil da har kontoen kun adgang til siden "Min konto".
 - **Login med passkey alene:** alle brugere kan registrere passkeys under *Min konto* og derefter trykke **🔑 Log ind med passkey** på login-siden – uden e-mail og adgangskode. Passkeyen skal bekræfte brugeren med fingeraftryk, ansigt eller PIN (*user verification*), så den i sig selv er to faktorer (noget man har + noget man er/ved) og giver også administratorer og koordinatorer fuldt login. En nøgle uden PIN/biometri kan stadig bruges som andet trin efter adgangskoden. Almindelige brugere kan fjerne alle deres passkeys og bruge adgangskode; backup-koder får kun administratorer og koordinatorer
@@ -408,6 +409,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `bin/cron.php` | Bemandingstjekket, køres af cron |
 | `control/cron.php` | Cron via URL (`/musen/cron?key=…` på kontrolpanelets adresse) til webhoteller uden crontab |
 | `lib/mail.php` | Afsendelse af mails: SMTP med login (STARTTLS/SSL) eller `mail()` |
+| `signup.php` / `lib/signup.php` | Tilmelding via klubbens tilmeldingslink |
 | `forgot.php` | Glemt adgangskode: link til ny adgangskode på mail |
 | `lib/webauthn.php` + `lib/vendor/webauthn/` | FIDO2 via [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) (MIT) |
 | `login.php`, `accept.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode |
