@@ -365,6 +365,14 @@ input.num-from-1 { max-width: 8rem; }
 .session-badge { font-size: .75rem; color: var(--muted); font-weight: 600; }
 .time-range-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
+/* Udvidede rettigheder (administratorer og koordinatorer aktiverer selv deres rolle) */
+.elevation-bar { background: #f1f5f9; border-bottom: 1px solid var(--line); font-size: .9rem; padding: 6px 0; }
+.elevation-bar.is-active { background: #e0e7ff; border-color: #a5b4fc; color: #312e81; }
+.elevation-bar .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
+.elevation-bar form { margin: 0; }
+.elevate-form { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.elevate-form select { padding: 4px 8px; }
+
 /* Support-session og kontrolpanel */
 .support-banner { background: #fef3c7; border-bottom: 1px solid #fcd34d; color: #78350f; font-size: .9rem; padding: 6px 0; }
 .support-banner.is-write { background: #fee2e2; border-color: #fca5a5; color: #7f1d1d; }

@@ -7,6 +7,8 @@ $user = require_page_login();
 $uid = (int)$user['id'];
 
 $select = 'SELECT p.*, (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers,
+                  (SELECT MIN(o.date) FROM options o WHERE o.poll_id = p.id) AS first_date,
+                  (SELECT MAX(o.date) FROM options o WHERE o.poll_id = p.id) AS last_date,
                   ou.name AS owner_name
            FROM polls p LEFT JOIN users ou ON ou.id = p.owner_id';
 
@@ -16,19 +18,22 @@ $rp = is_staff($user) ? [] : [$uid];
 
 $st = db()->prepare("$select WHERE p.owner_id = ? ORDER BY p.created_at DESC");
 $st->execute([$uid]);
-$mine = $st->fetchAll();
+$mine = sort_by_date($st->fetchAll());
 
-$st = db()->prepare("$select WHERE p.id IN (SELECT poll_id FROM participants WHERE user_id = ?)
-                     AND (p.owner_id IS NULL OR p.owner_id != ?)$restrict ORDER BY p.updated_at DESC");
-$st->execute(array_merge([$uid, $uid], $rp));
+// Egne afstemninger står under "Mine afstemninger"; den vises kun for dem, der kan oprette
+$notMine = can_create_polls($user) ? ' AND (p.owner_id IS NULL OR p.owner_id != ?)' : '';
+$np = can_create_polls($user) ? [$uid] : [];
+
+$st = db()->prepare("$select WHERE p.id IN (SELECT poll_id FROM participants WHERE user_id = ?)$notMine$restrict
+                     ORDER BY p.updated_at DESC");
+$st->execute(array_merge([$uid], $np, $rp));
 $answered = $st->fetchAll();
 
 // Åbne afstemninger, man endnu ikke har svaret på
 $st = db()->prepare("$select WHERE p.closed = 0
-                     AND p.id NOT IN (SELECT poll_id FROM participants WHERE user_id = ?)
-                     AND (p.owner_id IS NULL OR p.owner_id != ?)$restrict
+                     AND p.id NOT IN (SELECT poll_id FROM participants WHERE user_id = ?)$notMine$restrict
                      ORDER BY p.created_at DESC LIMIT 200");
-$st->execute(array_merge([$uid, $uid], $rp));
+$st->execute(array_merge([$uid], $np, $rp));
 $open = $st->fetchAll();
 
 // Vagtplaner med åben svarfrist, hvor brugeren kan prioritere kurser
@@ -49,6 +54,27 @@ if (is_site_admin($user)) {
     $all = $st->fetchAll();
 }
 
+/** Kommende (og igangværende) først i datoorden, så dem uden dato, og til sidst de overståede, nyeste først */
+function sort_by_date(array $polls): array
+{
+    $today = date('Y-m-d');
+    $group = fn(array $p): int => $p['first_date'] === null ? 1 : ($p['last_date'] >= $today ? 0 : 2);
+    usort($polls, function (array $a, array $b) use ($group): int {
+        $g = $group($a);
+        return $g <=> $group($b)
+            ?: ($g === 2 ? strcmp($b['last_date'], $a['last_date']) : strcmp((string)$a['first_date'], (string)$b['first_date']));
+    });
+    return $polls;
+}
+
+function poll_dates(array $p): string
+{
+    if ($p['first_date'] === null) {
+        return '–';
+    }
+    return $p['first_date'] . ($p['last_date'] !== $p['first_date'] ? ' – ' . $p['last_date'] : '');
+}
+
 function poll_status(array $p): string
 {
     if ($p['published_at'] === null) {
@@ -63,14 +89,15 @@ function poll_status(array $p): string
     return '<span class="badge badge-ok">Åben</span>';
 }
 
-function poll_table(array $polls, bool $showOwner): void
+function poll_table(array $polls, bool $showOwner, bool $showDate = false): void
 {
-    echo '<div class="table-scroll"><table class="list"><thead><tr><th>Titel</th>' . ($showOwner ? '<th>Arrangør</th>' : '')
+    echo '<div class="table-scroll"><table class="list"><thead><tr><th>Titel</th>' . ($showDate ? '<th>Dato</th>' : '') . ($showOwner ? '<th>Arrangør</th>' : '')
         . '<th>Status</th><th class="num">Svar</th><th>Svarfrist</th><th>Tildeles</th></tr></thead><tbody>';
     foreach ($polls as $p) {
         $sub = array_filter([POLL_KINDS[$p['kind'] ?? ''] ?? '', category_label($p['category_id'] ?? null)]);
         echo '<tr><td><a href="poll?id=' . h($p['id']) . '">' . h($p['title']) . '</a>'
             . ($sub ? '<div class="muted small">' . h(implode(' · ', $sub)) . '</div>' : '') . '</td>'
+            . ($showDate ? '<td class="small">' . h(poll_dates($p)) . '</td>' : '')
             . ($showOwner ? '<td>' . h($p['owner_name'] ?? '–') . '</td>' : '')
             . '<td>' . poll_status($p) . '</td><td class="num">' . (int)$p['answers'] . '</td>'
             . '<td class="muted small">' . ($p['deadline'] ? h(str_replace('T', ' ', $p['deadline'])) : '–') . '</td>'
@@ -93,7 +120,7 @@ page_header(APP_NAME, 'page-home');
 <?php if (can_create_polls($user)): ?>
 <section class="card">
     <h2>Mine afstemninger</h2>
-    <?php if ($mine): poll_table($mine, false); else: ?>
+    <?php if ($mine): poll_table($mine, false, true); else: ?>
         <p class="muted">Du har ikke oprettet nogen afstemninger endnu.</p>
     <?php endif; ?>
 </section>

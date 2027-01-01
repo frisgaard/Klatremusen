@@ -28,6 +28,7 @@ Fra en demo-klub med opdigtede medlemmer.
 | **Koordinator** | det samme + oprette og administrere sine egne afstemninger |
 | **Administrator** | det hele + administrere alle afstemninger og alle brugere |
 
+- **Udvidede rettigheder aktiveres efter behov:** administratorer og koordinatorer har almindelige brugerrettigheder, når de logger ind, og ser klubben som en almindelig bruger med deres egne niveauer. I bjælken øverst aktiverer de selv deres rolle i **0,5–4 timer** (standard 4). Koordinatorer kan aktivere *Koordinator*; administratorer kan vælge *Administrator* eller *Koordinator*. Rettighederne bortfalder, når tiden er gået, ved *Afslut nu* og ved log ud. Aktiveringen gælder kun den browser, den er lavet i
 - Kun **administratorer** kan invitere brugere og ændre andre brugeres rolle, navn og e-mail. De kan også sende links til ny adgangskode, nulstille sikkerhedsnøgler og slette brugere.
 - Man kan **ikke slette sig selv** eller ændre sin egen rolle, og **den sidste administrator** kan hverken slettes eller degraderes.
 - **Administratorer og koordinatorer skal bruge to-faktor-login:** adgangskode + **FIDO2/WebAuthn-sikkerhedsnøgle** (YubiKey, Windows Hello, Touch ID eller en passkey på telefonen). De får desuden **10 backup-koder**, som hver kun virker én gang. Første nøgle registreres ved første login. Indtil da har kontoen kun adgang til siden "Min konto".
@@ -150,7 +151,7 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
 - **Begrænsning af antal "ja" pr. mulighed** (fx tilmelding til tider med få pladser)
 - **Svarfrist**
 - Kommentarer, **CSV-eksport** (åbner korrekt i dansk Excel), "Send på mail"-link
-- Forsiden viser "Åbne afstemninger" (som man ikke har svaret på endnu), "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger
+- Forsiden viser "Åbne afstemninger" (som man ikke har svaret på endnu), "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger. *Mine afstemninger* er sorteret efter kursusdato: de kommende først, derefter dem uden dato og til sidst de overståede
 - Mobilvenligt layout, hvor navnekolonnen bliver stående når man scroller vandret
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 
@@ -410,6 +411,7 @@ Kun filerne i `assets/` hentes direkte. Alle andre adresser går gennem frontcon
 | `login.php`, `accept.php`, `logout.php` | Login (inkl. andet trin), invitationer og ny adgangskode |
 | `users.php` / `assets/users.js` | Brugeradministration |
 | `account.php` / `assets/account.js` | Min konto: navn, adgangskode, sikkerhedsnøgler, backup-koder |
+| `elevate.php` | Aktivér eller afslut udvidede rettigheder |
 | `new.php` | Opret afstemning (koordinatorer og administratorer) |
 | `bin/admin.php` | Nødværktøj til kommandolinjen |
 | `assets/common.js` | Fælles jQuery-hjælpere (api, toast, modal, datoformat) |

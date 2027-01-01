@@ -59,7 +59,7 @@ if ($state === 'none' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 page_header('Log ind', 'page-auth');
 
 if ($state === 'verify'):
-    auth_card_start('Bekræft dit login', 'Hej ' . h($user['name']) . '. Som ' . h(mb_strtolower(role_label($user['role']))) . ' skal du bekræfte med din sikkerhedsnøgle.');
+    auth_card_start('Bekræft dit login', 'Hej ' . h($user['name']) . '. Som ' . h(mb_strtolower(role_label(real_role($user)))) . ' skal du bekræfte med din sikkerhedsnøgle.');
     ?>
     <div id="mfa" data-next="<?= h($next) ?>">
         <button type="button" class="btn btn-primary btn-large btn-block" id="use-key">🔑 Brug sikkerhedsnøgle</button>
