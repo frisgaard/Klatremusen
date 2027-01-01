@@ -27,6 +27,7 @@ page_header('Brugere', 'page-users');
     </form>
     <p class="muted small">Koordinatorer og administratorer skal registrere en sikkerhedsnøgle (FIDO2), når de opretter kontoen.</p>
 </section>
+<div id="signup-app"></div>
 <div id="users-app"><div class="loading">Indlæser…</div></div>
 <?php
 page_footer(['users.js']);

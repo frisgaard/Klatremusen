@@ -58,6 +58,7 @@ const ACTIONS = [
     'passkey_login_options' => 'guest', 'passkey_login' => 'guest',
     // brugeradministration (kun administratorer)
     'users_list' => 'admin', 'invite_user' => 'admin', 'invite_renew' => 'admin', 'invite_revoke' => 'admin',
+    'signup_link_create' => 'admin', 'signup_link_revoke' => 'admin', 'signup_approve' => 'admin', 'signup_reject' => 'admin',
     'user_update' => 'admin', 'user_delete' => 'admin', 'user_reset_password' => 'admin', 'user_reset_mfa' => 'admin',
 ];
 
@@ -2103,7 +2104,86 @@ function action_users_list(array $in, array $user): array
     }
     unset($u);
     return ['users' => $users, 'invites' => $invites, 'roles' => ROLES, 'mail_enabled' => MAIL_FROM !== '',
-            'levels' => all_levels()];
+            'levels' => all_levels(), 'signup_link' => signup_link_public(),
+            'signups' => array_map(fn($r) => ['id' => (int)$r['id']] + $r, db()->query('SELECT id, name, email, created_at FROM signup_requests ORDER BY created_at, id')->fetchAll())];
+}
+
+/** Nyt tilmeldingslink til en fælles besked; et tidligere link holder op med at virke */
+function action_signup_link_create(array $in, array $user): array
+{
+    $days = (int)($in['days'] ?? 30);
+    if ($days !== 0 && !in_array($days, SIGNUP_DAYS, true)) {
+        throw new ApiError('Ugyldig varighed', 422);
+    }
+    signup_link_create($days, (int)$user['id']);
+    return ['signup_link' => signup_link_public()];
+}
+
+function action_signup_link_revoke(array $in, array $user): array
+{
+    db()->exec('DELETE FROM signup_links');
+    return [];
+}
+
+/** De valgte ventende tilmeldinger */
+function in_signups(array $in): array
+{
+    $ids = array_values(array_unique(array_map('intval', is_array($in['request_ids'] ?? null) ? $in['request_ids'] : [])));
+    if (!$ids || count($ids) > 50) {
+        throw new ApiError('Vælg mellem 1 og 50 tilmeldinger ad gangen.', 422);
+    }
+    $st = db()->prepare('SELECT * FROM signup_requests WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY created_at, id');
+    $st->execute($ids);
+    $rows = $st->fetchAll();
+    if (!$rows) {
+        throw new ApiError('Tilmeldingerne er allerede behandlet. Genindlæs siden.', 409);
+    }
+    return $rows;
+}
+
+/** Godkend tilmeldinger: hver person får en almindelig invitation som bruger med de valgte niveauer */
+function action_signup_approve(array $in, array $user): array
+{
+    $levels = in_level_ids($in);
+    $out = [];
+    $exists = db()->prepare('SELECT 1 FROM users WHERE email = ?');
+    $delete = db()->prepare('DELETE FROM signup_requests WHERE id = ?');
+    foreach (in_signups($in) as $r) {
+        db()->beginTransaction();
+        try {
+            $delete->execute([$r['id']]);
+            $exists->execute([$r['email']]);
+            // Behandlet af en anden administrator, eller har fået en konto i mellemtiden
+            $skip = $delete->rowCount() !== 1 || $exists->fetchColumn();
+            $link = $skip ? null : invite_link(create_user_token('invite', $r['email'], $r['name'], 'user', null, (int)$user['id'], $levels));
+            db()->commit();
+        } catch (Throwable $e) {
+            db()->rollBack();
+            throw $e;
+        }
+        if ($link !== null) {
+            $out[] = ['name' => $r['name'], 'email' => $r['email'], 'link' => $link, 'mailed' => mail_signup_approved($r, $link)];
+        }
+    }
+    return ['approved' => $out];
+}
+
+function mail_signup_approved(array $r, string $link): bool
+{
+    return send_mail($r['email'], 'Din tilmelding til ' . club_name() . ' er godkendt',
+        "Hej {$r['name']}\n\nDin tilmelding til " . club_name() . " er godkendt.\n\n"
+        . "Vælg din adgangskode og opret din konto her (linket virker i 7 dage):\n$link\n\n"
+        . "Har du ikke selv tilmeldt dig, kan du se bort fra mailen.\n");
+}
+
+/** Afvis tilmeldinger: navn og e-mail slettes, og der sendes ingen mail */
+function action_signup_reject(array $in, array $user): array
+{
+    $st = db()->prepare('DELETE FROM signup_requests WHERE id = ?');
+    foreach (in_signups($in) as $r) {
+        $st->execute([$r['id']]);
+    }
+    return [];
 }
 
 function action_invite_user(array $in, array $user): array

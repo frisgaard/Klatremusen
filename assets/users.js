@@ -6,7 +6,7 @@ $(function () {
     var data = null;
 
     function load() {
-        return A.api('users_list', {}).done(function (d) { data = d; render(); renderInviteLevels(); });
+        return A.api('users_list', {}).done(function (d) { data = d; render(); renderInviteLevels(); renderSignup(); });
     }
 
     function roleSelect(u) {
@@ -53,6 +53,101 @@ $(function () {
         $f.prop('hidden', !data.levels.length).find('.checks').html(levelChecks([]));
         $f.find('[name=level]').each(function () { this.checked = selected.indexOf(+this.value) >= 0; });
     }
+
+    /* ---------- tilmeldingslink og ventende tilmeldinger ---------- */
+    var $signup = $('#signup-app');
+
+    function renderSignup() {
+        var l = data.signup_link, s = data.signups, active = l && !l.expired;
+        var h = '<section class="card signup-link"><h2>Tilmeldingslink</h2>' +
+            '<p class="muted small">Del linket i en fælles besked. Alle med linket kan skrive navn og e-mail, men får først adgang, når en administrator har godkendt dem.</p>';
+        if (active) {
+            h += '<div class="copy-field"><input type="text" readonly aria-label="Tilmeldingslink" value="' + esc(l.url) + '"><button type="button" class="btn btn-primary signup-copy">Kopiér</button></div>' +
+                '<p class="small muted">' + (l.expires_at ? 'Virker til ' + esc(A.fmtDateTime(l.expires_at)) : 'Udløber ikke') + '</p>';
+        } else if (l) {
+            h += '<p class="warn small">Linket udløb ' + esc(A.fmtDateTime(l.expires_at)) + '.</p>';
+        }
+        h += '<div class="actions signup-actions"><label>Gyldighed <select class="signup-days"><option value="7">7 dage</option><option value="30" selected>30 dage</option><option value="90">90 dage</option><option value="0">Udløber ikke</option></select></label>' +
+            '<button type="button" class="btn btn-small' + (active ? '' : ' btn-primary') + ' signup-create">' + (active ? 'Lav nyt link' : 'Lav tilmeldingslink') + '</button>' +
+            (active ? '<button type="button" class="btn btn-small btn-danger signup-revoke">Luk linket</button>' : '') + '</div></section>';
+        if (s.length) {
+            h += '<section class="card highlight signup-requests"><h2>Ventende tilmeldinger <span class="muted">(' + s.length + ')</span></h2>' +
+                '<div class="table-scroll"><table class="list"><thead><tr><th><input type="checkbox" class="signup-all" aria-label="Vælg alle"></th><th>Navn</th><th>E-mail</th><th>Tilmeldt</th><th></th></tr></thead><tbody>' +
+                s.map(function (r) {
+                    return '<tr data-signup="' + r.id + '"><td><input type="checkbox" class="signup-pick" aria-label="Vælg ' + esc(r.name) + '"></td><td><strong>' + esc(r.name) + '</strong></td><td>' + esc(r.email) + '</td>' +
+                        '<td class="muted small">' + esc(A.fmtDateTime(r.created_at)) + '</td><td class="actions"><button type="button" class="btn btn-tiny btn-primary signup-approve">Godkend</button>' +
+                        '<button type="button" class="btn btn-tiny btn-danger signup-reject">Afvis</button></td></tr>';
+                }).join('') + '</tbody></table></div><div class="actions signup-actions"><button type="button" class="btn btn-small btn-primary signup-approve-picked" disabled>Godkend valgte</button>' +
+                '<button type="button" class="btn btn-small btn-danger signup-reject-picked" disabled>Afvis valgte</button></div></section>';
+        }
+        $signup.html(h);
+    }
+
+    function signupById(id) { return data.signups.filter(function (r) { return r.id === +id; })[0]; }
+    function picked() { return $signup.find('.signup-pick:checked').map(function () { return signupById($(this).closest('tr').data('signup')); }).get(); }
+    function rowSignup(el) { return [signupById($(el).closest('tr').data('signup'))]; }
+    function namesOf(list) { return list.map(function (r) { return r.name + ' (' + r.email + ')'; }); }
+
+    function createLink() {
+        A.api('signup_link_create', { days: +$signup.find('.signup-days').val() }).done(function (r) {
+            data.signup_link = r.signup_link;
+            renderSignup();
+            A.toast('Tilmeldingslinket er klar til at dele', 'success');
+        });
+    }
+
+    function approve(list) {
+        var one = list.length === 1;
+        var $m = A.modal(one ? 'Godkend ' + list[0].name : 'Godkend ' + list.length + ' tilmeldinger', '<form class="stack">' +
+            '<p class="small">' + namesOf(list).map(esc).join('<br>') + '</p>' +
+            (data.levels.length ? '<fieldset class="field"><legend>Instruktørniveauer' + (one ? '' : ' (gælder alle de valgte)') + '</legend><div class="checks">' + levelChecks([]) + '</div>' +
+                '<p class="muted small">Vælg kun det højeste niveau – de niveauer, det arver fra, følger automatisk med.</p></fieldset>' : '') +
+            '<p class="muted small">' + (one ? 'Personen' : 'Hver person') + ' får en mail med et link til at vælge adgangskode og bliver oprettet som almindelig bruger.</p>' +
+            '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Godkend</button></div></form>');
+        $m.find('form').on('submit', function (e) {
+            e.preventDefault();
+            var $b = $(this).find('[type=submit]').prop('disabled', true);
+            A.api('signup_approve', { request_ids: list.map(function (r) { return r.id; }), level_ids: checkedLevels($(this)) }).done(function (r) {
+                $m.close();
+                var n = r.approved.length, missing = r.approved.filter(function (a) { return !a.mailed; });
+                if (missing.length) {
+                    A.modal('Godkendt – send selv linket', '<p>Der kunne ikke sendes mail til ' + (missing.length === 1 ? 'denne person' : 'disse personer') + '. Send selv linket. Det er personligt og virker i 7 dage.</p>' +
+                        missing.map(function (a) {
+                            return '<p class="small"><strong>' + esc(a.name) + '</strong> ' + esc(a.email) + '</p><div class="copy-field"><input type="text" readonly value="' + esc(a.link) + '"><button type="button" class="btn copy-one">Kopiér</button></div>';
+                        }).join('')).on('click', '.copy-one', function () { A.copy($(this).prev().val()); });
+                } else {
+                    A.toast(n ? n + (n === 1 ? ' tilmelding er godkendt, og der er sendt en mail' : ' tilmeldinger er godkendt, og der er sendt mails') : 'De valgte har allerede en konto', 'success');
+                }
+                load();
+            }).fail(function () { $b.prop('disabled', false); });
+        });
+    }
+
+    function reject(list) {
+        A.confirm((list.length === 1 ? 'Afvis ' + list[0].name : 'Afvis ' + list.length + ' tilmeldinger') + '?\n\nNavn og e-mail slettes. Der sendes ingen mail.', 'Afvis', true).done(function () {
+            A.api('signup_reject', { request_ids: list.map(function (r) { return r.id; }) }).done(load);
+        });
+    }
+
+    $signup.on('click', '.signup-copy', function () { A.copy(data.signup_link.url); });
+    $signup.on('click', '.signup-create', function () {
+        if (data.signup_link && !data.signup_link.expired) {
+            A.confirm('Lav et nyt tilmeldingslink?\n\nDet nuværende link holder op med at virke. Ventende tilmeldinger bevares.', 'Lav nyt link').done(createLink);
+        } else {
+            createLink();
+        }
+    });
+    $signup.on('click', '.signup-revoke', function () {
+        A.confirm('Luk tilmeldingslinket?\n\nIngen kan tilmelde sig med det længere. Ventende tilmeldinger bevares.', 'Luk linket', true).done(function () {
+            A.api('signup_link_revoke', {}).done(load);
+        });
+    });
+    $signup.on('click', '.signup-approve', function () { approve(rowSignup(this)); });
+    $signup.on('click', '.signup-reject', function () { reject(rowSignup(this)); });
+    $signup.on('click', '.signup-approve-picked', function () { approve(picked()); });
+    $signup.on('click', '.signup-reject-picked', function () { reject(picked()); });
+    $signup.on('change', '.signup-all', function () { $signup.find('.signup-pick').prop('checked', this.checked); });
+    $signup.on('change', '[type=checkbox]', function () { $signup.find('.signup-approve-picked, .signup-reject-picked').prop('disabled', !picked().length); });
 
     function traineeStatus(t) {
         if (!t) return '<span class="muted small">Nej</span>';

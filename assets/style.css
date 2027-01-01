@@ -193,6 +193,9 @@ tr:hover .row-tools .icon-btn { opacity: 1; }
 .suggestion-body, .suggestion-unit { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .suggestion-body { gap: 8px; }
 .final-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+/* Tilmeldingslink */
+.signup-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.signup-actions select { width: auto; padding: 4px 8px; }
 /* Bekræftelse (A.confirm) – ligger over en åben modal */
 .confirm-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: grid; place-items: center; padding: 16px; z-index: 110; }
 .confirm-box { background: #fff; border-radius: var(--radius); width: min(440px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }

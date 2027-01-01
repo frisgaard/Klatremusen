@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 /** Klubbens tabeller (uden præfiks) */
 const TENANT_TABLES = ['schema_version', 'settings', 'users', 'user_tokens', 'webauthn_credentials', 'backup_codes', 'auth_failures',
-    'instructor_levels', 'user_levels', 'user_token_levels', 'categories', 'category_levels', 'schedules', 'polls', 'options', 'participants',
+    'instructor_levels', 'user_levels', 'user_token_levels', 'signup_links', 'signup_requests', 'categories', 'category_levels', 'schedules', 'polls', 'options', 'participants',
     'votes', 'comments', 'assignments', 'assignment_cancellations', 'staffing_alerts', 'priorities'];
 
 /** Kontrolpanelets tabeller (uden præfiks) */
@@ -186,6 +186,26 @@ function tenant_migrate(PDO $pdo): void
             $pdo->exec('ALTER TABLE options ADD COLUMN is_final TINYINT NOT NULL DEFAULT 0');
         }
         set_schema_version($pdo, 6);
+    }
+    if ($v < 7) {
+        // Tilmeldingslink og tilmeldinger, der venter på godkendelse (se lib/signup.php)
+        run_sql_script($pdo, <<<SQL
+            CREATE TABLE IF NOT EXISTS signup_links (
+                id         INT AUTO_INCREMENT PRIMARY KEY,
+                token      VARCHAR(64) NOT NULL UNIQUE,
+                created_by INT NULL,
+                created_at VARCHAR(19) NOT NULL,
+                expires_at VARCHAR(19) NULL,
+                FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            CREATE TABLE IF NOT EXISTS signup_requests (
+                id         INT AUTO_INCREMENT PRIMARY KEY,
+                email      VARCHAR(254) NOT NULL UNIQUE,
+                name       VARCHAR(80) NOT NULL,
+                created_at VARCHAR(19) NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        SQL);
+        set_schema_version($pdo, 7);
     }
 }
 
