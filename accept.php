@@ -50,6 +50,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $db->prepare('INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?,?,?,?,?)')
                    ->execute([mb_strtolower($token['email']), $name, hash_password($password), $token['role'], now()]);
                 $uid = (int)$db->lastInsertId();
+                $db->prepare('INSERT INTO user_levels (user_id, level_id) SELECT ?, level_id FROM user_token_levels WHERE token_id = ?')
+                   ->execute([$uid, $token['id']]);
             } else {
                 $uid = (int)$token['user_id'];
                 $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?')
