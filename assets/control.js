@@ -22,6 +22,21 @@ $(function () {
     });
     if (!$app.length) return;
 
+    /** Ét tekstfelt i en modal; run(tekst) kaldes ved OK, og modalen lukkes, når det lykkes */
+    function askText(title, label, value, okLabel, run) {
+        var $m = A.modal(title, '<form class="stack"><label class="field"><span>' + esc(label) + '</span>' +
+            '<input type="text" name="text" maxlength="253" autocapitalize="none" spellcheck="false" required></label>' +
+            '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">' + esc(okLabel) + '</button></div></form>');
+        var $i = $m.find('[name=text]').val(value);
+        $m.find('form').on('submit', function (e) {
+            e.preventDefault();
+            var text = $.trim($i.val()), $b = $(this).find('[type=submit]');
+            if (!text) return;
+            $b.prop('disabled', true);
+            run(text).done(function () { $m.close(); }).fail(function () { $b.prop('disabled', false); });
+        });
+    }
+
     function load() { return A.api('overview', {}).done(function (d) { data = d; render(); }); }
 
     var STATUS = {
@@ -213,17 +228,18 @@ $(function () {
             });
         } else if (act === 'cert-renew' || act === 'cert-remove' || act === 'cert-add') {
             var host = $(el).closest('tr').data('host');
-            if (act === 'cert-add') {
-                host = prompt('Værtsnavn under ' + data.main_domain + ', fx booking.' + data.main_domain + ':');
-                if (!host) return;
-            } else if (act === 'cert-remove' && !confirm('Fjern certifikatet til ' + host + '?')) {
-                return;
-            }
-            A.api(act === 'cert-remove' ? 'cert_remove' : 'cert_request', { hostname: host }).done(function () {
+            var certRun = function (host) { return A.api(act === 'cert-remove' ? 'cert_remove' : 'cert_request', { hostname: host }).done(function () {
                 A.toast(webhotel() ? (act === 'cert-remove' ? 'Værtsnavnet fjernes fra listen ved næste tjek' : 'Tjekkes ved næste kørsel af bin/certs.php') :
                     (act === 'cert-remove' ? 'Certifikatet fjernes ved næste kørsel' : 'Certifikatet hentes ved næste kørsel af certifikatjobbet'), 'success');
                 load();
-            });
+            }); };
+            if (act === 'cert-add') {
+                askText('Tilføj værtsnavn', 'Værtsnavn under ' + data.main_domain + ', fx booking.' + data.main_domain, '', 'Tilføj', certRun);
+            } else if (act === 'cert-remove') {
+                A.confirm('Fjern certifikatet til ' + host + '?', 'Fjern', true).done(function () { certRun(host); });
+            } else {
+                certRun(host);
+            }
         } else if (act === 'support') {
             i = inst(el);
             var $s = A.modal('Support-adgang til ' + i.name, '<form class="stack">' +
@@ -278,16 +294,35 @@ $(function () {
         } else if (act === 'status') {
             i = inst(el);
             var to = i.status === 'active' ? 'suspended' : 'active';
-            if (to === 'suspended' && !confirm('Luk ' + i.name + '? Ingen kan bruge installationen, før den åbnes igen.')) return;
-            A.api('installation_status', { installation_id: i.id, status: to }).done(load);
+            var setStatus = function () { A.api('installation_status', { installation_id: i.id, status: to }).done(load); };
+            if (to === 'suspended') {
+                A.confirm('Luk ' + i.name + '?\n\nIngen kan bruge installationen, før den åbnes igen.', 'Luk klubben', true).done(setStatus);
+            } else {
+                setStatus();
+            }
         } else if (act === 'delete') {
             i = inst(el);
-            var c = prompt('Slet ' + i.name + ' OG ALLE KLUBBENS DATA (tabellerne ' + i.table_prefix + '*)? Det kan ikke fortrydes.\n\nSkriv subdomænet (' + i.slug + ') for at bekræfte:');
-            if (c === null) return;
-            A.api('installation_delete', { installation_id: i.id, confirm: c }).done(function () { A.toast(webhotel() ? 'Installationen er slettet. Husk at slette subdomænet ' + i.slug + ' hos Simply.' : 'Installationen er slettet', 'success'); load(); });
+            var $x = A.modal('Slet ' + i.name, '<form class="stack">' +
+                '<p><strong>Alle klubbens data slettes</strong> (tabellerne <code>' + esc(i.table_prefix) + '*</code>). Det kan ikke fortrydes.</p>' +
+                '<label class="field"><span>Skriv subdomænet (' + esc(i.slug) + ') for at bekræfte</span>' +
+                '<input type="text" name="confirm" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>' +
+                '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button>' +
+                '<button type="submit" class="btn btn-danger" disabled>Slet klubben</button></div></form>');
+            var $del = $x.find('[type=submit]');
+            $x.find('[name=confirm]').on('input', function () { $del.prop('disabled', $.trim(this.value) !== i.slug); });
+            $x.find('form').on('submit', function (e) {
+                e.preventDefault();
+                $del.prop('disabled', true);
+                A.api('installation_delete', { installation_id: i.id, confirm: $.trim(this.elements.confirm.value) }).done(function () {
+                    $x.close();
+                    A.toast(webhotel() ? 'Installationen er slettet. Husk at slette subdomænet ' + i.slug + ' hos Simply.' : 'Installationen er slettet', 'success');
+                    load();
+                }).fail(function () { $del.prop('disabled', false); });
+            });
         } else if (act === 'end') {
-            if (!confirm('Afslut support-adgangen?')) return;
-            A.api('support_end', { grant_id: +$(el).closest('tr').data('grant') }).done(load);
+            A.confirm('Afslut support-adgangen?', 'Afslut', true).done(function () {
+                A.api('support_end', { grant_id: +$(el).closest('tr').data('grant') }).done(load);
+            });
         } else if (act === 'log') {
             A.api('support_log', { grant_id: +$(el).closest('tr').data('grant') }).done(function (r) {
                 A.modal('Support-log', r.log.length ? '<table class="list"><tbody>' + r.log.map(function (l) {
@@ -306,14 +341,17 @@ $(function () {
                 });
             });
         } else if (act === 'admin-delete') {
-            if (!confirm('Slet den globale administrator?')) return;
-            A.api('admin_delete', { admin_id: +$(el).closest('tr').data('admin') }).done(load);
+            A.confirm('Slet den globale administrator?', 'Slet', true).done(function () {
+                A.api('admin_delete', { admin_id: +$(el).closest('tr').data('admin') }).done(load);
+            });
         } else if (act === 'key-add') {
-            var name = prompt('Navn på den nye passkey:', 'Passkey');
-            if (name !== null) enroll(name).done(function () { A.toast('Passkeyen er registreret', 'success'); load(); });
+            askText('Ny passkey', 'Navn på den nye passkey', 'Passkey', 'Registrér', function (name) {
+                return enroll(name).done(function () { A.toast('Passkeyen er registreret', 'success'); load(); });
+            });
         } else if (act === 'key-delete') {
-            if (!confirm('Slet passkeyen?')) return;
-            A.api('key_delete', { key_id: +$(el).closest('tr').data('key') }).done(load);
+            A.confirm('Slet passkeyen?', 'Slet', true).done(function () {
+                A.api('key_delete', { key_id: +$(el).closest('tr').data('key') }).done(load);
+            });
         }
     });
 
