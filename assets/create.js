@@ -410,7 +410,7 @@ $(function () {
         A.toast('Tidspunkterne er kopieret');
     });
     $('#clear-dates').on('click', function () {
-        if (confirm('Fjern alle valgte datoer?')) { selected = {}; renderCalendar(); renderDates(); }
+        A.confirm('Fjern alle valgte datoer?', 'Fjern', true).done(function () { selected = {}; renderCalendar(); renderDates(); });
     });
 
     /* ---------- Indstillinger ---------- */
@@ -456,7 +456,11 @@ $(function () {
             var errs = dateErrors();
             if (errs.length) { A.toast(errs[0], 'error'); return; }
             var n = Object.keys(conflicts).length;
-            if (n && !confirm(n + (n === 1 ? ' dato overlapper' : ' datoer overlapper') + ' med andre afstemninger. Opret alligevel?')) return;
+            if (n) {
+                A.confirm(n + (n === 1 ? ' dato overlapper' : ' datoer overlapper') + ' med andre afstemninger. Opret alligevel?', 'Opret alligevel')
+                    .done(function () { create(payload); });
+                return;
+            }
         } else {
             if (!form.schedule_id || !form.schedule_id.value) { A.toast('Vælg en vagtplan', 'error'); return; }
             var many = fixedRows.length > 1, bad = -1, msg = '';
@@ -474,13 +478,17 @@ $(function () {
             payload.schedule_id = form.schedule_id.value;
             payload.sessions = fixedItems();
         }
+        create(payload);
+    });
+
+    function create(payload) {
         var $btn = $form.find('[type=submit]').prop('disabled', true).text('Opretter…');
         A.api('create_poll', payload).done(function (r) {
             location.href = 'poll?id=' + encodeURIComponent(r.id) + '&new=1';
         }).fail(function () {
             $btn.prop('disabled', false).text('Opret afstemning');
         });
-    });
+    }
 
     renderCalendar();
     renderDates();

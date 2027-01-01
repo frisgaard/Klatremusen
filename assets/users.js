@@ -123,9 +123,9 @@ $(function () {
         var $s = $(this), u = userById($s.data('id')), role = $s.val();
         var msg = 'Skift ' + u.name + ' til ' + data.roles[role] + '?';
         if (role !== 'user' && u.role === 'user') msg += '\n\nBrugeren skal registrere en sikkerhedsnøgle ved næste login.';
-        if (!confirm(msg)) { $s.val(u.role); return; }
-        A.api('user_update', { user_id: u.id, name: u.name, email: u.email, role: role })
-            .done(function () { A.toast('Rollen er ændret', 'success'); load(); })
+        A.confirm(msg, 'Skift rolle').then(function () {
+            return A.api('user_update', { user_id: u.id, name: u.name, email: u.email, role: role });
+        }).done(function () { A.toast('Rollen er ændret', 'success'); load(); })
             .fail(function () { $s.val(u.role); });
     });
 
@@ -187,19 +187,19 @@ $(function () {
                     .done(function () { $tm.close(); A.toast(mode ? 'Brugeren er markeret som føl' : 'Føl-status er fjernet', 'success'); load(); });
             });
         } else if (act === 'reset-pw') {
-            if (confirm('Lav et link, så ' + u.name + ' kan vælge en ny adgangskode?')) {
+            A.confirm('Lav et link, så ' + u.name + ' kan vælge en ny adgangskode?', 'Lav link').done(function () {
                 A.api('user_reset_password', { user_id: u.id }).done(function (r) {
                     showLink('Link til ny adgangskode', 'Linket virker i 24 timer. Sikkerhedsnøglen kræves stadig ved login.', r);
                 });
-            }
+            });
         } else if (act === 'reset-mfa') {
-            if (confirm('Fjern alle sikkerhedsnøgler og backup-koder for ' + u.name + '?\n\nBrug dette hvis nøglen er mistet. Brugeren logges ud og skal registrere en ny nøgle ved næste login.')) {
+            A.confirm('Fjern alle sikkerhedsnøgler og backup-koder for ' + u.name + '?\n\nBrug dette hvis nøglen er mistet. Brugeren logges ud og skal registrere en ny nøgle ved næste login.', 'Fjern', true).done(function () {
                 A.api('user_reset_mfa', { user_id: u.id }).done(function () { A.toast('Nøglerne er nulstillet', 'success'); load(); });
-            }
+            });
         } else if (act === 'delete') {
-            if (confirm('Slet ' + u.name + ' (' + u.email + ') permanent?\n\nBrugerens svar bliver stående under navnet, og afstemninger brugeren har oprettet kan fortsat administreres af administratorer.')) {
+            A.confirm('Slet ' + u.name + ' (' + u.email + ') permanent?\n\nBrugerens svar bliver stående under navnet, og afstemninger brugeren har oprettet kan fortsat administreres af administratorer.', 'Slet', true).done(function () {
                 A.api('user_delete', { user_id: u.id }).done(function () { A.toast('Brugeren er slettet', 'success'); load(); });
-            }
+            });
         }
     });
 
@@ -210,9 +210,10 @@ $(function () {
         });
     });
     $app.on('click', '.invite-revoke', function () {
-        if (confirm('Tilbagekald invitationen?')) {
-            A.api('invite_revoke', { invite_id: $(this).closest('tr').data('invite') }).done(load);
-        }
+        var id = $(this).closest('tr').data('invite');
+        A.confirm('Tilbagekald invitationen?', 'Tilbagekald', true).done(function () {
+            A.api('invite_revoke', { invite_id: id }).done(load);
+        });
     });
 
     load();

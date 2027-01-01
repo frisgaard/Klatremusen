@@ -138,6 +138,41 @@ window.klatremusen = (function ($) {
         return $m;
     }
 
+    /**
+     * Spørgsmål på selve siden i stedet for browserens confirm(), som nogle browsere (især på
+     * telefoner og i apps) ikke viser – så svarer den nej uden at spørge. Kan ligge oven på en modal.
+     * confirm('Slet?', 'Slet', true).done(ja).fail(nej)   – true = rød knap
+     */
+    function confirmBox(text, okLabel, danger) {
+        var d = $.Deferred(), prev = document.activeElement, parts = String(text).split('\n\n');
+        var $c = $('<div class="confirm-backdrop"><div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">' +
+            '<h2 id="confirm-title"></h2><div class="confirm-text"></div><div class="form-actions">' +
+            '<button type="button" class="btn confirm-no">Annullér</button><button type="button" class="btn confirm-yes"></button></div></div></div>');
+        $c.find('h2').text(parts[0]);
+        parts.slice(1).forEach(function (t) { $('<p></p>').text(t).appendTo($c.find('.confirm-text')); });
+        $c.find('.confirm-yes').text(okLabel || 'OK').addClass(danger ? 'btn-danger' : 'btn-primary');
+        function finish(ok) {
+            document.removeEventListener('keydown', onKey, true);
+            $c.remove();
+            if (prev && document.contains(prev)) prev.focus();
+            if (ok) d.resolve(); else d.reject();
+        }
+        // Fanges før en underliggende modal, så Escape kun lukker spørgsmålet, og Tab bliver i boksen
+        function onKey(e) {
+            if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finish(false); }
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                $c.find(document.activeElement === $c.find('.confirm-yes')[0] ? '.confirm-no' : '.confirm-yes').trigger('focus');
+            }
+        }
+        $c.on('click', '.confirm-yes', function () { finish(true); });
+        $c.on('click', '.confirm-no', function () { finish(false); });
+        $c.on('click', function (e) { if (e.target === this) finish(false); });
+        document.addEventListener('keydown', onKey, true);
+        $c.appendTo('body').find(danger ? '.confirm-no' : '.confirm-yes').trigger('focus');
+        return d.promise();
+    }
+
     /* ---------- FIDO2 / WebAuthn ---------- */
     function b64urlToBuf(s) {
         s = s.replace(/-/g, '+').replace(/_/g, '/');
@@ -242,7 +277,7 @@ window.klatremusen = (function ($) {
         webauthnError: webauthnError,
         esc: esc, richText: richText, parseDate: parseDate, ymd: ymd, fmtDate: fmtDate, fmtTime: fmtTime,
         fmtDateTime: fmtDateTime, optionLabel: optionLabel, api: api, toast: toast, store: store,
-        rememberPoll: rememberPoll, forgetPoll: forgetPoll, copy: copy, modal: modal,
+        rememberPoll: rememberPoll, forgetPoll: forgetPoll, copy: copy, modal: modal, confirm: confirmBox,
         DAYS: DAYS, MONTHS: MONTHS, MONTHS_LONG: MONTHS_LONG
     };
 })(jQuery);

@@ -58,7 +58,8 @@ $(function () {
         var $btn = $(this).find('button').prop('disabled', true);
         A.api('mfa_verify_code', { code: this.code.value }).done(function (r) {
             if (r.codes_left <= 3) {
-                alert('Du har ' + r.codes_left + ' backup-koder tilbage. Lav nye under "Min konto".');
+                A.confirm('Du har ' + r.codes_left + ' backup-koder tilbage.\n\nLav nye under "Min konto".', 'Fortsæt').always(done);
+                return;
             }
             done();
         }).always(function () { $btn.prop('disabled', false); });

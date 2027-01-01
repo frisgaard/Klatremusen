@@ -96,12 +96,12 @@ $(function () {
 
     $app.on('click', '.schedule-publish', function () {
         var s = data.schedules.filter(function (x) { return x.id === +$(this).closest('.schedule').data('id'); }.bind(this))[0];
-        if (confirm('Meld vagtplanen ' + s.name + ' færdig? Kladderne bliver synlige, og alle med de krævede instruktørniveauer får én samlet mail.')) {
+        A.confirm('Meld vagtplanen ' + s.name + ' færdig?\n\nKladderne bliver synlige, og alle med de krævede instruktørniveauer får én samlet mail.', 'Meld færdig').done(function () {
             A.api('schedule_publish', { schedule_id: s.id }).done(function (r) {
                 A.toast(r.published + (r.published === 1 ? ' afstemning' : ' afstemninger') + ' meldt færdig – ' + r.mailed + (r.mailed === 1 ? ' bruger har' : ' brugere har') + ' fået mail', 'success');
                 load();
             });
-        }
+        });
     });
 
     function scheduleOf(el) { var id = +$(el).closest('.schedule').data('id'); return data.schedules.filter(function (x) { return x.id === id; })[0]; }
@@ -172,12 +172,14 @@ $(function () {
         }
         $m.on('change', '[name=allow_extra]', function () { extra = this.checked; preview(); });
         $m.on('click', '.alloc-apply', function () {
-            if (!confirm('Gem fordelingen? Alle får en mail med deres nye vagter.')) return;
-            $(this).prop('disabled', true);
-            A.api('schedule_allocate', { schedule_id: s.id, allow_extra: extra, apply: true }).done(function (r) {
-                $m.close();
-                A.toast(r.summary.proposed + (r.summary.proposed === 1 ? ' vagt er fordelt' : ' vagter er fordelt') + ' – ' + r.mailed + (r.mailed === 1 ? ' person har' : ' personer har') + ' fået mail', 'success');
-                load();
+            var $btn = $(this);
+            A.confirm('Gem fordelingen?\n\nAlle får en mail med deres nye vagter.', 'Gem og send mails').done(function () {
+                $btn.prop('disabled', true);
+                A.api('schedule_allocate', { schedule_id: s.id, allow_extra: extra, apply: true }).done(function (r) {
+                    $m.close();
+                    A.toast(r.summary.proposed + (r.summary.proposed === 1 ? ' vagt er fordelt' : ' vagter er fordelt') + ' – ' + r.mailed + (r.mailed === 1 ? ' person har' : ' personer har') + ' fået mail', 'success');
+                    load();
+                });
             });
         });
         preview();
@@ -185,9 +187,9 @@ $(function () {
 
     $app.on('click', '.schedule-delete', function () {
         var s = data.schedules.filter(function (x) { return x.id === +$(this).closest('.schedule').data('id'); }.bind(this))[0];
-        if (confirm('Slet vagtplanen ' + s.name + '?')) {
+        A.confirm('Slet vagtplanen ' + s.name + '?', 'Slet', true).done(function () {
             A.api('schedule_delete', { schedule_id: s.id }).done(function () { A.toast('Vagtplanen er slettet', 'success'); load(); });
-        }
+        });
     });
 
     load();

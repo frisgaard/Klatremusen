@@ -86,7 +86,7 @@ $(function () {
             document.body.appendChild(a); a.click(); a.remove();
         });
         $m.off('click', '.modal-close');
-        $m.find('.modal-close').on('click', function () { if (confirm('Har du gemt koderne? De kan ikke vises igen.')) { $m.close(); after(); } });
+        $m.find('.modal-close').on('click', function () { A.confirm('Har du gemt koderne?\n\nDe kan ikke vises igen.', 'Ja, de er gemt').done(function () { $m.close(); after(); }); });
         $m.on('click', '.codes-done', function () { $m.close(); after(); });
     }
 
@@ -110,13 +110,16 @@ $(function () {
     });
 
     $app.on('click', '.del-key', function () {
-        if (!confirm('Fjern passkeyen? Den kan derefter ikke bruges til at logge ind.')) return;
-        A.api('key_delete', { key_id: $(this).data('id') }).done(function () { A.toast('Nøglen er fjernet'); load(); });
+        var id = $(this).data('id');
+        A.confirm('Fjern passkeyen?\n\nDen kan derefter ikke bruges til at logge ind.', 'Fjern', true).done(function () {
+            A.api('key_delete', { key_id: id }).done(function () { A.toast('Nøglen er fjernet'); load(); });
+        });
     });
 
     $app.on('click', '.regen-codes', function () {
-        if (!confirm('Lav nye backup-koder? De gamle holder op med at virke.')) return;
-        A.api('codes_regenerate', {}).done(function (r) { showCodes(r.codes, load); });
+        A.confirm('Lav nye backup-koder?\n\nDe gamle holder op med at virke.', 'Lav nye koder').done(function () {
+            A.api('codes_regenerate', {}).done(function (r) { showCodes(r.codes, load); });
+        });
     });
 
     $app.on('submit', '.name-form', function (e) {
