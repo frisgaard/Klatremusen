@@ -40,7 +40,8 @@ function publish_polls(array $pollIds, array $by, ?array $schedule = null): arra
     }
     // Kun åbne afstemninger, der stadig kan svares på, nævnes i mailen
     $open = array_values(array_filter($published, fn($p) => !$p['closed'] && !deadline_passed($p)));
-    usort($open, fn($a, $b) => strcmp((string)(fetch_options($a)[0]['date'] ?? ''), (string)(fetch_options($b)[0]['date'] ?? '')));
+    usort($open, fn($a, $b) => strcmp((string)(fetch_options($a)[0]['date'] ?? ''), (string)(fetch_options($b)[0]['date'] ?? ''))
+        ?: compare_titles($a['title'], $b['title']));
     $mailed = 0;
     if ($open) {
         foreach ($db->query('SELECT * FROM users ORDER BY name')->fetchAll() as $u) {

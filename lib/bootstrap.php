@@ -312,6 +312,13 @@ function now(): string
     return (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
 }
 
+/** Sammenlign titler i alfabetisk orden uden forskel på store og små bogstaver; "K2" før "K10", æøå sidst */
+function compare_titles(string $a, string $b): int
+{
+    $key = fn(string $s): string => strtr(mb_strtolower($s), ['æ' => '{1', 'ø' => '{2', 'å' => '{3']);   // { kommer efter z
+    return strnatcmp($key($a), $key($b));
+}
+
 function h(?string $s): string
 {
     return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

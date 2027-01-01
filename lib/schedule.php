@@ -97,7 +97,7 @@ function schedule_courses_for(array $s, array $user): array
     foreach ($polls as $p) {
         $first[$p['id']] = (string)(fetch_options($p)[0]['date'] ?? '');
     }
-    usort($polls, fn($a, $b) => strcmp($first[$a['id']], $first[$b['id']]) ?: strcmp($a['title'], $b['title']));
+    usort($polls, fn($a, $b) => strcmp($first[$a['id']], $first[$b['id']]) ?: compare_titles($a['title'], $b['title']));
     return $polls;
 }
 

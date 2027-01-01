@@ -853,7 +853,7 @@ function action_schedules_list(array $in, array $user): array
                 (SELECT COUNT(*) FROM assignment_cancellations c WHERE c.option_id = o.id AND c.status = 'pending') AS pending,
                 o.instructors_wanted AS wanted
             FROM polls p JOIN options o ON o.poll_id = p.id
-            WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time")->fetchAll();
+            WHERE p.schedule_id IS NOT NULL ORDER BY o.date, o.start_time, p.title")->fetchAll();
     $gang = [];
     foreach ($rows as $r) {
         $gang[$r['id']] = ($gang[$r['id']] ?? 0) + 1;   // rækkerne er sorteret efter dato

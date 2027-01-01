@@ -151,7 +151,7 @@ Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer
 - **Begrænsning af antal "ja" pr. mulighed** (fx tilmelding til tider med få pladser)
 - **Svarfrist**
 - Kommentarer, **CSV-eksport** (åbner korrekt i dansk Excel), "Send på mail"-link
-- Forsiden viser "Åbne afstemninger" (som man ikke har svaret på endnu), "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger. *Mine afstemninger* er sorteret efter kursusdato: de kommende først, derefter dem uden dato og til sidst de overståede
+- Forsiden viser "Åbne afstemninger" (som man ikke har svaret på endnu), "Mine afstemninger" og "Afstemninger jeg har svaret på". Administratorer ser desuden alle andre afstemninger. Listerne er sorteret efter kursusdato og derefter titel: de kommende først, derefter dem uden dato og til sidst de overståede
 - Mobilvenligt layout, hvor navnekolonnen bliver stående når man scroller vandret
 - Sikkerhed: CSRF-token, prepared statements, output-escaping, CSP-headere og `Referrer-Policy`, så arrangørnøglen ikke lækker
 
