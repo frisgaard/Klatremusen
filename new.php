@@ -44,7 +44,7 @@ page_header('Ny afstemning', 'page-create');
         <div class="field-row">
             <label class="field">
                 <span>Titel <em>*</em></span>
-                <input type="text" name="title" maxlength="200" placeholder="Fx K1-kursus i marts" required>
+                <input type="text" name="title" maxlength="200" placeholder="Udfyldes med kursustype og måned, fx K1 - Marts 2027" required>
             </label>
             <label class="field">
                 <span>Kursuskategori <em>*</em></span>

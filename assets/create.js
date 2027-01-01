@@ -43,6 +43,53 @@ $(function () {
         return '<div class="conflict-warn">⚠ Overlapper med ' + list.map(conflictText).join(', ') + '</div>';
     }
 
+    /* ---------- Titel: "<kursustype> - <måned>" ----------
+       Titlen følger kursustype og datoer, så længe arrangøren ikke selv har skrevet i feltet.
+       Er den skrevet manuelt, spørges der, før den overskrives. */
+    var lastAutoTitle = '', kept = null, titleTimer = null;
+
+    function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+    function chosenDates() {
+        return kind() === 'suggest' ? Object.keys(selected) : fixedRows.map(function (r) { return r.date; }).filter(Boolean);
+    }
+    /** "Marts 2027", "Marts–April 2027" eller "December 2027–Januar 2028" */
+    function monthText(dates) {
+        if (!dates.length) return '';
+        dates = dates.slice().sort();
+        var a = dates[0].split('-'), b = dates[dates.length - 1].split('-');
+        var ma = cap(A.MONTHS_LONG[+a[1] - 1]), mb = cap(A.MONTHS_LONG[+b[1] - 1]);
+        if (a[0] === b[0] && a[1] === b[1]) return ma + ' ' + a[0];
+        return a[0] === b[0] ? ma + '–' + mb + ' ' + a[0] : ma + ' ' + a[0] + '–' + mb + ' ' + b[0];
+    }
+    function suggestedTitle() {
+        var c = category();
+        if (!c) return '';
+        var m = monthText(chosenDates());
+        return m ? c.name + ' - ' + m : c.name;
+    }
+    function titleSoon() { clearTimeout(titleTimer); titleTimer = setTimeout(autoTitle, 400); }
+    function autoTitle() {
+        var want = suggestedTitle(), cur = $.trim(form.title.value);
+        if (!want || want === cur) { if (want) lastAutoTitle = want; return; }
+        if (!cur || cur === lastAutoTitle) { form.title.value = want; lastAutoTitle = want; return; }
+        // Skrevet manuelt: spørg – men ikke igen, hvis man har valgt at beholde den, før kursustypen skiftes
+        if (kept && kept.title === cur && kept.cat === form.category_id.value) return;
+        if ($('.title-ask').length || document.activeElement === form.title) return;
+        var $m = A.modal('Overskriv titlen?', '<div class="title-ask">' +
+            '<p>Du har selv skrevet titlen. Vil du beholde den eller bruge den foreslåede titel ud fra kursustype og måned?</p>' +
+            '<p class="title-choice"><span class="muted small">Nu:</span> <strong class="title-cur"></strong></p>' +
+            '<p class="title-choice"><span class="muted small">Forslag:</span> <strong class="title-new"></strong></p>' +
+            '<div class="form-actions"><button type="button" class="btn title-keep">Behold min titel</button>' +
+            '<button type="button" class="btn btn-primary title-use">Overskriv</button></div></div>');
+        $m.find('.title-cur').text(cur); $m.find('.title-new').text(want);
+        var keep = function () { kept = { title: cur, cat: form.category_id.value }; };
+        $m.on('click', '.title-keep', function () { keep(); $m.close(); });
+        $m.on('click', '.title-use', function () { form.title.value = want; lastAutoTitle = want; kept = null; $m.close(); });
+        // Lukkes dialogen på anden måde, beholdes titlen
+        $m.on('click', '.modal-close', keep);
+        $m.find('.title-use').trigger('focus');
+    }
+
     /* ---------- Type og kategori ---------- */
     function syncKind() {
         var k = kind();
@@ -50,6 +97,7 @@ $(function () {
         $form.find('.kind-fixed').toggleClass('hidden', k !== 'fixed');
         $form.find('.kind-card').each(function () { $(this).toggleClass('active', $(this).find('input').is(':checked')); });
         checkSoon();
+        titleSoon();
     }
     $form.on('change', '[name=kind]', syncKind);
 
@@ -79,6 +127,7 @@ $(function () {
         applyGap();
         renderFixed();
         checkSoon();
+        titleSoon();
     });
 
     /* Fast interval mellem gangene: gang 2, 3 … beregnes ud fra gang 1, og tiderne følger gang 1,
@@ -167,6 +216,7 @@ $(function () {
             }
             $r.find('.fs-error').text(rowError(r, i));
             checkSoon();
+            if ($(this).is('.fs-date')) titleSoon();
         })
         .on('change', '.fs-allday', function () {
             var i = $(this).closest('.fixed-session').data('i'), r = fixedRows[i];
@@ -292,6 +342,7 @@ $(function () {
 
     function renderDates() {
         checkSoon();
+        titleSoon();
         var keys = Object.keys(selected).sort();
         $('.date-tools').toggleClass('hidden', keys.length === 0);
         $('#copy-times').toggle(keys.length > 1);

@@ -104,6 +104,7 @@ php bin/control.php import-sqlite klatreklubben "Klatreklubben" /sti/til/data/kl
 Filen ændres ikke. Brugere, adgangskoder, afstemninger, vagter og kurser kommer med. Passkeys virker kun, hvis klubben bruger det samme domæne som før – registrér det derfor som eget domæne med `--domain`. Facebook-oplysningerne skal indtastes igen under **Indstillinger**.
 
 ## Funktioner
+- **Titlen forudfyldes** med kursustype og måned, fx *K1 - Marts 2027* (eller *K2 - Marts–April 2027*, når datoerne ligger i flere måneder), og følger med, når kursustype eller datoer ændres. Har arrangøren selv skrevet titlen, spørger en popup, om den skal beholdes eller overskrives. Vælger man at beholde den, spørges der ikke igen, før kursustypen skiftes. Tømmes feltet, udfyldes det automatisk igen
 - **To typer afstemninger:**
   - **Forslag til datoer:** vælg flere datoer i en klikbar kalender med et eller flere tidsrum pr. dato. Hele afstemningen har én titel og **én kursuskategori**. Overlapper en dato og et tidsrum med en anden afstemning, vises en advarsel, men afstemningen kan stadig oprettes
   - **Fast kursus i vagtplan:** én kategori og én dato og ét tidsrum **pr. gang** i en valgt vagtplan (kursustypen bestemmer, hvor mange gange kurset holdes). Datoerne skal ligge i vagtplanens periode, være forskellige, og tidsrummene må ikke overlappe noget andet kursus eller nogen anden afstemning – der kan kun være ét kursus ad gangen, uanset kategori. Svarfrist og tildeling følger vagtplanen, og kurserne skal ligge på eller efter vagtplanens tildelingsdato
