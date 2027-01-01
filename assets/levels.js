@@ -89,9 +89,9 @@ $(function () {
             if (l.categories) msg += '\n\nKravet fjernes fra: ' + l.categories + '.';
             if (kids.length) msg += '\n\n' + names(kids.map(function (k) { return k.id; })).join(', ') + ' arver herefter fra ' +
                 (l.parent_id ? '"' + levelById(l.parent_id).name + '"' : 'intet niveau') + '.';
-            if (confirm(msg)) {
+            A.confirm(msg, 'Slet', true).done(function () {
                 A.api('level_delete', { level_id: l.id }).done(function () { A.toast('Niveauet er slettet', 'success'); load(); });
-            }
+            });
         }
     });
 

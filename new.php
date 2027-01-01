@@ -4,6 +4,9 @@ require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/layout.php';
 
 $user = require_page_login();
+if (!can_create_polls($user) && can_elevate_further($user)) {
+    elevation_required($user);
+}
 if (!can_create_polls($user)) {
     http_response_code(403);
     page_header('Ingen adgang');

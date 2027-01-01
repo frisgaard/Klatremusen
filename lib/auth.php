@@ -9,6 +9,7 @@ declare(strict_types=1);
  *   coordinator – kan oprette og administrere egne afstemninger
  *   user        – kan stemme og kommentere
  *
+ * Rollerne admin og coordinator skal aktiveres efter login og gælder i højst 4 timer ad gangen.
  * Administratorer og koordinatorer skal bruge to-faktor (FIDO2-nøgle eller backup-kode).
  * Sessionen markeres med $_SESSION['mfa'] = true, når andet trin er gennemført.
  */
@@ -186,6 +187,106 @@ function can_manage_poll(array $poll, ?array $u): bool
 
 /* ------------------------------------------------------------------ session */
 
+/*
+ * Udvidede rettigheder: administratorer og koordinatorer har almindelige brugerrettigheder, når de
+ * logger ind, og aktiverer selv deres rolle i et begrænset antal timer. session_user() giver den
+ * aktive rolle i 'role' ('user', når intet er aktiveret), så alle sider og API-kald følger den.
+ * Rollen i databasen ligger i real_role og bruges til alt om login og sikkerhedsnøgler.
+ */
+
+const ELEVATION_MIN_HOURS = 0.5;
+const ELEVATION_MAX_HOURS = 4.0;   // også standardvalget
+const ELEVATION_STEP_HOURS = 0.5;
+
+/** Brugerens rolle i databasen, uanset hvad der er aktiveret */
+function real_role(array $u): string
+{
+    return $u['real_role'] ?? $u['role'];
+}
+
+/** De roller, brugeren selv kan aktivere (højeste først) */
+function elevation_roles(?array $u): array
+{
+    if (!$u || is_support($u)) {
+        return [];
+    }
+    return match (real_role($u)) {
+        'admin' => ['admin', 'coordinator'],
+        'coordinator' => ['coordinator'],
+        default => [],
+    };
+}
+
+/** Har brugeren lige nu færre rettigheder end sin egentlige rolle? */
+function can_elevate_further(?array $u): bool
+{
+    return $u !== null && elevation_roles($u) !== [] && $u['role'] !== real_role($u);
+}
+
+/** Aktivér en rolle i $hours timer. Returnerer false, hvis rollen eller varigheden ikke er tilladt. */
+function start_elevation(string $role, string $hours): bool
+{
+    $u = current_user();
+    if (!in_array($role, elevation_roles($u), true) || !preg_match('/^\d(\.\d)?$/', $hours)) {
+        return false;
+    }
+    $h = (float)$hours;
+    if ($h < ELEVATION_MIN_HOURS || $h > ELEVATION_MAX_HOURS || fmod($h, ELEVATION_STEP_HOURS) !== 0.0) {
+        return false;
+    }
+    session_regenerate_id(true);
+    $_SESSION['elevation'] = ['role' => $role, 'until' => time() + (int)($h * 3600)];
+    return true;
+}
+
+function end_elevation(): void
+{
+    unset($_SESSION['elevation']);
+}
+
+/** Formularen til at aktivere udvidede rettigheder; $next er siden, man kommer tilbage til */
+function elevation_form(array $u, string $next): string
+{
+    $roles = elevation_roles($u);
+    $out = '<form method="post" action="elevate" class="elevate-form">' . csrf_field()
+        . '<input type="hidden" name="next" value="' . h($next) . '">';
+    if (count($roles) > 1) {
+        $out .= '<select name="role" aria-label="Rolle">';
+        foreach ($roles as $r) {
+            $out .= '<option value="' . h($r) . '">' . h(role_label($r)) . '</option>';
+        }
+        $out .= '</select>';
+    } else {
+        $out .= '<input type="hidden" name="role" value="' . h($roles[0]) . '">';
+    }
+    $out .= '<select name="hours" aria-label="Varighed">';
+    for ($h = ELEVATION_MIN_HOURS; $h <= ELEVATION_MAX_HOURS; $h += ELEVATION_STEP_HOURS) {
+        $out .= '<option value="' . $h . '"' . ($h === ELEVATION_MAX_HOURS ? ' selected' : '') . '>'
+            . str_replace('.', ',', (string)$h) . ($h <= 1 ? ' time' : ' timer') . '</option>';
+    }
+    return $out . '</select><button type="submit" class="btn btn-small btn-primary">Aktivér'
+        . (count($roles) > 1 ? '' : ' ' . h(mb_strtolower(role_label($roles[0])))) . '</button></form>';
+}
+
+/** Den aktuelle side som relativ adresse (til safe_next) */
+function current_page_url(): string
+{
+    return basename((string)$_SERVER['SCRIPT_NAME'], '.php') . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '');
+}
+
+/** Siden kræver rettigheder, som brugeren har, men ikke har aktiveret: tilbyd at aktivere dem */
+function elevation_required(array $u): never
+{
+    http_response_code(403);
+    $GLOBALS['KM_HIDE_ELEVATION_BAR'] = true;
+    page_header('Aktivér rettigheder');
+    echo '<section class="card empty-state"><h1>Siden kræver udvidede rettigheder</h1>'
+        . '<p>Aktivér den rolle, du har brug for, og vælg hvor længe den skal gælde.</p>'
+        . elevation_form($u, current_page_url()) . '</section>';
+    page_footer();
+    exit;
+}
+
 /** Den indloggede bruger (uanset om andet login-trin er gennemført), eller null */
 function session_user(): ?array
 {
@@ -210,6 +311,17 @@ function session_user(): ?array
         logout_user();
         return null;
     }
+    $u['real_role'] = $u['role'];
+    $u['role'] = 'user';
+    if (isset($_SESSION['elevation'])) {
+        $e = $_SESSION['elevation'];
+        if ($e['until'] > time() && in_array($e['role'], elevation_roles($u), true)) {
+            $u['role'] = $e['role'];
+            $u['elevated_until'] = $e['until'];
+        } else {
+            end_elevation();
+        }
+    }
     return $cache = $u;
 }
 
@@ -232,7 +344,7 @@ function auth_state(?array $u = null): string
     if (!$u) {
         return 'none';
     }
-    if (!empty($u['support']) || !role_requires_mfa($u['role']) || !empty($_SESSION['mfa'])) {
+    if (!empty($u['support']) || !role_requires_mfa(real_role($u)) || !empty($_SESSION['mfa'])) {
         return 'ok';
     }
     return user_key_count((int)$u['id']) > 0 ? 'verify' : 'enroll';
@@ -251,6 +363,7 @@ function login_user(array $u, bool $mfaDone): void
     $_SESSION['uid'] = (int)$u['id'];
     $_SESSION['sv'] = (int)$u['session_version'];
     $_SESSION['mfa'] = $mfaDone;
+    end_elevation();
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
     db()->prepare('UPDATE users SET last_login_at = ? WHERE id = ?')->execute([now(), $u['id']]);
 }
@@ -318,6 +431,9 @@ function require_page_login(bool $allowEnroll = false): array
 function require_page_admin(): array
 {
     $u = require_page_login();
+    if (!is_site_admin($u) && real_role($u) === 'admin') {
+        elevation_required($u);
+    }
     if (!is_site_admin($u)) {
         http_response_code(403);
         exit('Kun administratorer har adgang til denne side.');
@@ -328,6 +444,9 @@ function require_page_admin(): array
 function require_page_staff(): array
 {
     $u = require_page_login();
+    if (!is_staff($u) && can_elevate_further($u)) {
+        elevation_required($u);
+    }
     if (!is_staff($u)) {
         http_response_code(403);
         exit('Kun koordinatorer og administratorer har adgang til denne side.');

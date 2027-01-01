@@ -128,6 +128,14 @@ function priorities_save(array $s, array $user, array $pollIds): void
     }
     $uid = (int)$user['id'];
     $before = user_priorities((int)$s['id'], $uid);
+    if (can_elevate_further($user)) {
+        // Prioriterede kurser, som først ses med udvidede rettigheder, må ikke forsvinde, uden at man har set dem
+        foreach (schedule_courses_for($s, ['role' => real_role($user)] + $user) as $p) {
+            if (isset($before[$p['id']]) && !isset($courses[$p['id']])) {
+                throw new ApiError('Du har prioriteret kurser, som du kun kan se med udvidede rettigheder. Aktivér dem for at rette dine prioriteter.', 409);
+            }
+        }
+    }
     $db = db();
     $db->beginTransaction();
     try {

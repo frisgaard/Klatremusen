@@ -222,6 +222,9 @@ if (is_support($u)) {
 }
 
 /* ------------------------------------------------- klubbens administrator: oversigt */
+if (!is_site_admin($u) && real_role($u) === 'admin') {
+    elevation_required($u);
+}
 if (!is_site_admin($u)) {
     http_response_code(403);
     exit('Kun administratorer har adgang til denne side.');

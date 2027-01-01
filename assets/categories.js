@@ -136,9 +136,9 @@ $(function () {
         } else {
             var msg = 'Slet kursuskategorien "' + c.name + '"?';
             if (c.polls) msg += '\n\nDen bruges i ' + c.polls + (c.polls === 1 ? ' afstemning' : ' afstemninger') + '. Datoerne bliver stående uden kursus.';
-            if (confirm(msg)) {
+            A.confirm(msg, 'Slet', true).done(function () {
                 A.api('category_delete', { category_id: c.id }).done(function () { A.toast('Kursuskategorien er slettet', 'success'); load(); });
-            }
+            });
         }
     });
 

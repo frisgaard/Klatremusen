@@ -178,6 +178,11 @@ tr:hover .row-tools .icon-btn { opacity: 1; }
 .modal-head h2 { margin: 0; }
 .modal-head .icon-btn { font-size: 1.5rem; }
 .modal-body { padding: 20px; }
+/* Bekræftelse (A.confirm) – ligger over en åben modal */
+.confirm-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: grid; place-items: center; padding: 16px; z-index: 110; }
+.confirm-box { background: #fff; border-radius: var(--radius); width: min(440px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.confirm-box h2 { margin: 0 0 8px; font-size: 1.15rem; overflow-wrap: anywhere; }
+.confirm-box .form-actions { margin-top: 18px; }
 .option-admin-list { list-style: none; padding: 0; margin: 0 0 20px; }
 .option-admin-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .option-admin-list li span:first-child { flex: 1; }
@@ -364,6 +369,14 @@ input.num-from-1 { max-width: 8rem; }
 .fs-allday-wrap { margin-bottom: 10px; white-space: nowrap; }
 .session-badge { font-size: .75rem; color: var(--muted); font-weight: 600; }
 .time-range-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Udvidede rettigheder (administratorer og koordinatorer aktiverer selv deres rolle) */
+.elevation-bar { background: #f1f5f9; border-bottom: 1px solid var(--line); font-size: .9rem; padding: 6px 0; }
+.elevation-bar.is-active { background: #e0e7ff; border-color: #a5b4fc; color: #312e81; }
+.elevation-bar .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
+.elevation-bar form { margin: 0; }
+.elevate-form { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.elevate-form select { padding: 4px 8px; }
 
 /* Support-session og kontrolpanel */
 .support-banner { background: #fef3c7; border-bottom: 1px solid #fcd34d; color: #78350f; font-size: .9rem; padding: 6px 0; }

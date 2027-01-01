@@ -115,7 +115,9 @@ try {
     api_respond(['ok' => true] + $result);
 } catch (ApiError $e) {
     http_response_code($e->getCode());
-    api_respond(['ok' => false, 'error' => $e->getMessage()]);
+    $hint = $e->getCode() === 403 && ($state ?? '') === 'ok' && can_elevate_further($user ?? null)
+        ? ' Dine udvidede rettigheder er ikke aktive. Aktivér dem (fx i en ny fane, så du ikke mister noget her), og prøv igen.' : '';
+    api_respond(['ok' => false, 'error' => $e->getMessage() . $hint]);
 } catch (Throwable $e) {
     error_log('[klatremusen] ' . $e);
     http_response_code(500);
@@ -1665,9 +1667,9 @@ function action_account_get(array $in, array $user): array
     return [
         'user' => [
             'id' => (int)$user['id'], 'name' => $user['name'], 'email' => $user['email'],
-            'role' => $user['role'], 'role_label' => role_label($user['role']),
+            'role' => real_role($user), 'role_label' => role_label(real_role($user)),
         ],
-        'mfa_required' => role_requires_mfa($user['role']),
+        'mfa_required' => role_requires_mfa(real_role($user)),
         'state'        => auth_state($user),
         'keys'         => $keys,
         'codes_left'   => backup_codes_left((int)$user['id']),
@@ -1715,7 +1717,7 @@ function action_key_register(array $in, array $user): array
     wa_finish_create($user, $in, $name);
     $codes = null;
     // Backup-koder er reserven for dem, der skal bruge nøglen som andet login-trin
-    if (role_requires_mfa($user['role']) && ($first || backup_codes_left((int)$user['id']) === 0)) {
+    if (role_requires_mfa(real_role($user)) && ($first || backup_codes_left((int)$user['id']) === 0)) {
         $codes = generate_backup_codes((int)$user['id']);
     }
     if (auth_state($user) !== 'ok') {
@@ -1727,7 +1729,7 @@ function action_key_register(array $in, array $user): array
 function action_key_delete(array $in, array $user): array
 {
     $id = (int)($in['key_id'] ?? 0);
-    if (role_requires_mfa($user['role']) && user_key_count((int)$user['id']) <= 1) {
+    if (role_requires_mfa(real_role($user)) && user_key_count((int)$user['id']) <= 1) {
         throw new ApiError('Du skal have mindst én sikkerhedsnøgle. Tilføj en ny, før du sletter denne.', 409);
     }
     $st = db()->prepare('DELETE FROM webauthn_credentials WHERE id = ? AND user_id = ?');

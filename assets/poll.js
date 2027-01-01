@@ -409,10 +409,11 @@ $(function () {
 
     $app.on('click', '.del-row-btn', function () {
         var pt = findParticipant($(this).data('pid'));
-        if (!confirm('Slet svaret fra "' + pt.name + '"?')) return;
-        A.api('delete_participant', base({ participant_id: pt.id })).done(function () {
-            editing = null;
-            load();
+        A.confirm('Slet svaret fra "' + pt.name + '"?', 'Slet', true).done(function () {
+            A.api('delete_participant', base({ participant_id: pt.id })).done(function () {
+                editing = null;
+                load();
+            });
         });
     });
 
@@ -426,7 +427,8 @@ $(function () {
         });
     });
     $app.on('click', '.del-comment', function () {
-        if (confirm('Slet kommentaren?')) A.api('delete_comment', base({ comment_id: $(this).data('id') })).done(load);
+        var id = $(this).data('id');
+        A.confirm('Slet kommentaren?', 'Slet', true).done(function () { A.api('delete_comment', base({ comment_id: id })).done(load); });
     });
 
     /* ------------------------------------------------------------ admin */
@@ -462,11 +464,13 @@ $(function () {
 
     /* Overtag en vagt, som en anden har meldt fra */
     $app.on('click', '.take-shift', function () {
-        var whole = data.poll.same_instructor;
-        if (!confirm(whole ? 'Vil du tage hele kurset? Du bliver tildelt alle de ledige gange med det samme.' : 'Vil du tage vagten? Du bliver tildelt den med det samme.')) return;
-        A.api('cancel_takeover', { cancellation_id: $(this).data('id') })
-            .done(function () { A.toast('Vagten er din – tak!', 'success'); editing = null; load(); })
-            .fail(function () { load(); });
+        var whole = data.poll.same_instructor, id = $(this).data('id');
+        A.confirm(whole ? 'Vil du tage hele kurset?\n\nDu bliver tildelt alle de ledige gange med det samme.' : 'Vil du tage vagten?\n\nDu bliver tildelt den med det samme.',
+            whole ? 'Tag kurset' : 'Tag vagten').done(function () {
+            A.api('cancel_takeover', { cancellation_id: id })
+                .done(function () { A.toast('Vagten er din – tak!', 'success'); editing = null; load(); })
+                .fail(function () { load(); });
+        });
     });
 
     /* Hjælpere og godkendelse af føl/hjælpere alene på en vagt */
@@ -500,10 +504,12 @@ $(function () {
 
     /* Godkend / afvis et afbud */
     $app.on('click', '.decide-cancel', function () {
-        var approve = $(this).data('approve') === 1;
-        if (!confirm(approve ? 'Godkend afbuddet? Personen fjernes fra vagten.' : 'Afvis afbuddet? Personen forbliver tildelt vagten.')) return;
-        A.api('cancel_decide', { cancellation_id: $(this).data('id'), approve: approve })
-            .done(function () { A.toast(approve ? 'Afbuddet er godkendt' : 'Afbuddet er afvist', 'success'); load(); });
+        var approve = $(this).data('approve') === 1, id = $(this).data('id');
+        A.confirm(approve ? 'Godkend afbuddet?\n\nPersonen fjernes fra vagten.' : 'Afvis afbuddet?\n\nPersonen forbliver tildelt vagten.',
+            approve ? 'Godkend' : 'Afvis').done(function () {
+            A.api('cancel_decide', { cancellation_id: id, approve: approve })
+                .done(function () { A.toast(approve ? 'Afbuddet er godkendt' : 'Afbuddet er afvist', 'success'); load(); });
+        });
     });
 
     /* Tildel instruktører og føl til en dato */
@@ -559,28 +565,30 @@ $(function () {
 
     $app.on('click', '.choose', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
-        if (confirm('Vælg "' + A.optionLabel(o, data.poll.type) + '" og luk afstemningen?')) {
+        A.confirm('Vælg "' + A.optionLabel(o, data.poll.type) + '" og luk afstemningen?', 'Vælg og luk').done(function () {
             A.api('close_poll', base({ option_id: o.id })).done(function () { A.toast('Afstemningen er afsluttet', 'success'); editing = null; load(); });
-        }
+        });
     });
 
     $app.on('click', '[data-act]', function () {
         var act = $(this).data('act');
-        if (act === 'close' && confirm('Luk afstemningen uden at vælge en mulighed?')) {
-            A.api('close_poll', base({})).done(function () { editing = null; load(); });
+        if (act === 'close') {
+            A.confirm('Luk afstemningen uden at vælge en mulighed?', 'Luk afstemningen').done(function () {
+                A.api('close_poll', base({})).done(function () { editing = null; load(); });
+            });
         } else if (act === 'reopen') {
             A.api('reopen_poll', base({})).done(function () { editing = null; load(); });
         } else if (act === 'publish') {
-            if (confirm('Meld afstemningen færdig? Den bliver synlig, og alle med de krævede instruktørniveauer får en mail.')) {
+            A.confirm('Meld afstemningen færdig?\n\nDen bliver synlig, og alle med de krævede instruktørniveauer får en mail.', 'Meld færdig').done(function () {
                 A.api('poll_publish', base({})).done(function (r) {
                     A.toast('Afstemningen er meldt færdig – ' + r.mailed + (r.mailed === 1 ? ' bruger har' : ' brugere har') + ' fået mail', 'success');
                     isNew = false; editing = null; load();
                 });
-            }
+            });
         } else if (act === 'delete') {
-            if (confirm('Slet afstemningen permanent? Det kan ikke fortrydes.')) {
+            A.confirm('Slet afstemningen permanent?\n\nDet kan ikke fortrydes.', 'Slet', true).done(function () {
                 A.api('delete_poll', base({})).done(function () { location.href = './'; });
-            }
+            });
         } else if (act === 'edit') {
             openEditModal();
         } else if (act === 'options') {
@@ -618,7 +626,13 @@ $(function () {
         f.hide_results.checked = p.hide_results;
         $(f).on('submit', function (e) {
             e.preventDefault();
-            if (!pm && p.allow_maybe && !f.allow_maybe.checked && !confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?')) return;
+            if (!pm && p.allow_maybe && !f.allow_maybe.checked) {
+                A.confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?', 'Fortsæt').done(save);
+            } else {
+                save();
+            }
+        });
+        function save() {
             A.api('update_poll', base({
                 title: f.title.value, description: f.description.value, location: f.location.value, author_name: f.author_name.value,
                 allow_maybe: pm ? p.allow_maybe : f.allow_maybe.checked, hide_results: f.hide_results.checked,
@@ -626,7 +640,7 @@ $(function () {
                 deadline: pm ? p.deadline : f.deadline.value, assign_date: pm ? p.assign_date : f.assign_date.value,
                 category_id: f.category_id ? f.category_id.value : undefined
             })).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
-        });
+        }
     }
 
     /** Vælger til kursus (K1, Ny i klatring, …). Med optionId bruges den til at ændre en eksisterende dato. */
@@ -696,8 +710,10 @@ $(function () {
                 .done(function () { A.toast('Holdet er ændret', 'success'); load(); });
         });
         $m.on('click', '.del-option', function () {
-            if (!confirm('Slet muligheden? Svar på den forsvinder også.')) return;
-            A.api('delete_option', base({ option_id: $(this).data('id') })).done(function () { load().done(list); });
+            var id = $(this).data('id');
+            A.confirm('Slet muligheden?\n\nSvar på den forsvinder også.', 'Slet', true).done(function () {
+                A.api('delete_option', base({ option_id: id })).done(function () { load().done(list); });
+            });
         });
         $m.on('submit', '.add-option-form', function (e) {
             e.preventDefault();

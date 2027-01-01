@@ -29,6 +29,7 @@ if (!can_view_poll($poll, $user)) {
         <h1>Du kan ikke se denne afstemning</h1>
         <p>Afstemningen indeholder kurser, som kræver instruktørniveauer, du ikke har.
            Kontakt en administrator, hvis du mener, det er en fejl.</p>
+        <?php if (can_elevate_further($user)): ?><p>Som <?= h(mb_strtolower(role_label(real_role($user)))) ?> kan du se den, når du har aktiveret dine rettigheder øverst på siden.</p><?php endif; ?>
         <a class="btn btn-primary" href="./">Til forsiden</a>
     </section>
     <?php
