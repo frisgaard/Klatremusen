@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 /** Klubbens tabeller (uden præfiks) */
 const TENANT_TABLES = ['schema_version', 'settings', 'users', 'user_tokens', 'webauthn_credentials', 'backup_codes', 'auth_failures',
-    'instructor_levels', 'user_levels', 'categories', 'category_levels', 'schedules', 'polls', 'options', 'participants',
+    'instructor_levels', 'user_levels', 'user_token_levels', 'categories', 'category_levels', 'schedules', 'polls', 'options', 'participants',
     'votes', 'comments', 'assignments', 'assignment_cancellations', 'staffing_alerts', 'priorities'];
 
 /** Kontrolpanelets tabeller (uden præfiks) */
@@ -164,6 +164,19 @@ function tenant_migrate(PDO $pdo): void
             $pdo->exec("ALTER TABLE categories ADD COLUMN session_gap INT NULL, ADD COLUMN session_gap_unit VARCHAR(5) NULL");
         }
         set_schema_version($pdo, 4);
+    }
+    if ($v < 5) {
+        // Instruktørniveauer valgt ved invitationen; brugeren får dem, når kontoen oprettes
+        run_sql_script($pdo, <<<SQL
+            CREATE TABLE IF NOT EXISTS user_token_levels (
+                token_id INT NOT NULL,
+                level_id INT NOT NULL,
+                PRIMARY KEY (token_id, level_id),
+                FOREIGN KEY (token_id) REFERENCES user_tokens(id) ON DELETE CASCADE,
+                FOREIGN KEY (level_id) REFERENCES instructor_levels(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        SQL);
+        set_schema_version($pdo, 5);
     }
 }
 

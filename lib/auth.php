@@ -404,7 +404,8 @@ function record_failure(string ...$keys): void
 
 /* ------------------------------------------------- invitationer og nulstilling */
 
-function create_user_token(string $type, string $email, string $name, ?string $role, ?int $userId, ?int $createdBy): string
+/** $levelIds: instruktørniveauer, som en inviteret bruger får, når kontoen oprettes */
+function create_user_token(string $type, string $email, string $name, ?string $role, ?int $userId, ?int $createdBy, array $levelIds = []): string
 {
     $raw = bin2hex(random_bytes(24));
     $ttl = $type === 'invite' ? '+7 days' : '+24 hours';
@@ -414,6 +415,13 @@ function create_user_token(string $type, string $email, string $name, ?string $r
                    VALUES (?,?,?,?,?,?,?,?,?)')
         ->execute([$type, hash('sha256', $raw), $email, $name, $role, $userId, $createdBy, now(),
                    (new DateTimeImmutable($ttl))->format('Y-m-d H:i:s')]);
+    if ($levelIds) {
+        $tokenId = (int)db()->lastInsertId();
+        $ins = db()->prepare('INSERT INTO user_token_levels (token_id, level_id) VALUES (?, ?)');
+        foreach ($levelIds as $lid) {
+            $ins->execute([$tokenId, $lid]);
+        }
+    }
     return $raw;
 }
 

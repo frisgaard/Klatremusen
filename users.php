@@ -18,6 +18,11 @@ page_header('Brugere', 'page-users');
                 <option value="admin">Administrator – kan også styre brugere</option>
             </select>
         </label>
+        <fieldset class="field" id="invite-levels" hidden>
+            <legend>Instruktørniveauer</legend>
+            <div class="checks"></div>
+            <p class="muted small">Vælg kun det højeste niveau – de niveauer, det arver fra, følger automatisk med.</p>
+        </fieldset>
         <button type="submit" class="btn btn-primary">Send invitation</button>
     </form>
     <p class="muted small">Koordinatorer og administratorer skal registrere en sikkerhedsnøgle (FIDO2), når de opretter kontoen.</p>

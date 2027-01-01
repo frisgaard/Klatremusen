@@ -1849,8 +1849,13 @@ function action_users_list(array $in, array $user): array
             FROM user_tokens t LEFT JOIN users u ON u.id = t.created_by
             WHERE t.type = 'invite' AND t.used_at IS NULL ORDER BY t.created_at DESC");
     $st->execute();
-    $invites = array_map(function ($i) {
+    $levelsByInvite = [];
+    foreach (db()->query('SELECT token_id, level_id FROM user_token_levels') as $r) {
+        $levelsByInvite[(int)$r['token_id']][] = (int)$r['level_id'];
+    }
+    $invites = array_map(function ($i) use ($levelsByInvite) {
         $i['id'] = (int)$i['id'];
+        $i['level_ids'] = $levelsByInvite[$i['id']] ?? [];
         $i['expired'] = $i['expires_at'] < now();
         return $i;
     }, $st->fetchAll());
@@ -1871,12 +1876,13 @@ function action_invite_user(array $in, array $user): array
     $email = str_email($in);
     $name = in_str($in, 'name', 80, 'Navn');
     $role = in_role($in);
+    $levels = in_level_ids($in);
     $st = db()->prepare('SELECT 1 FROM users WHERE email = ?');
     $st->execute([$email]);
     if ($st->fetchColumn()) {
         throw new ApiError('Der findes allerede en bruger med denne e-mail.', 409);
     }
-    $link = invite_link(create_user_token('invite', $email, $name, $role, null, (int)$user['id']));
+    $link = invite_link(create_user_token('invite', $email, $name, $role, null, (int)$user['id'], $levels));
     return ['link' => $link, 'mailed' => mail_invite($email, $name, $role, $link, $user)];
 }
 
@@ -1888,7 +1894,11 @@ function action_invite_renew(array $in, array $user): array
     if (!$t) {
         throw new ApiError('Invitationen findes ikke.', 404);
     }
-    $link = invite_link(create_user_token('invite', $t['email'], $t['name'], $t['role'], null, (int)$user['id']));
+    // Niveauerne læses først: den gamle invitation slettes, når den nye oprettes
+    $st = db()->prepare('SELECT level_id FROM user_token_levels WHERE token_id = ?');
+    $st->execute([$t['id']]);
+    $levels = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    $link = invite_link(create_user_token('invite', $t['email'], $t['name'], $t['role'], null, (int)$user['id'], $levels));
     return ['link' => $link, 'mailed' => mail_invite($t['email'], $t['name'], (string)$t['role'], $link, $user)];
 }
 

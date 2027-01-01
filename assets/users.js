@@ -6,7 +6,7 @@ $(function () {
     var data = null;
 
     function load() {
-        return A.api('users_list', {}).done(function (d) { data = d; render(); });
+        return A.api('users_list', {}).done(function (d) { data = d; render(); renderInviteLevels(); });
     }
 
     function roleSelect(u) {
@@ -34,6 +34,24 @@ $(function () {
             .concat(data.levels.filter(function (l) { return inherited[l.id] && u.level_ids.indexOf(l.id) < 0; })
                 .map(function (l) { return '<span class="level-badge level-inherited" title="Arvet">' + esc(l.name) + '</span>'; }));
         return out.length ? '<div class="badges">' + out.join(' ') + '</div>' : '<span class="muted small">Ingen</span>';
+    }
+
+    function levelChecks(selected) {
+        return data.levels.map(function (l) {
+            return '<label class="check" style="padding-left:' + (l.depth * 22) + 'px"><input type="checkbox" name="level" value="' + l.id + '"' +
+                (selected.indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + '</label>';
+        }).join('');
+    }
+
+    function checkedLevels($root) {
+        return $root.find('[name=level]:checked').map(function () { return +this.value; }).get();
+    }
+
+    /** Niveauerne i invitationsformularen; det, der allerede er krydset af, bevares */
+    function renderInviteLevels() {
+        var $f = $('#invite-levels'), selected = checkedLevels($f);
+        $f.prop('hidden', !data.levels.length).find('.checks').html(levelChecks([]));
+        $f.find('[name=level]').each(function () { this.checked = selected.indexOf(+this.value) >= 0; });
     }
 
     function traineeStatus(t) {
@@ -67,9 +85,9 @@ $(function () {
         if (!data.invites.length) {
             h += '<p class="muted">Ingen ventende invitationer.</p>';
         } else {
-            h += '<div class="table-scroll"><table class="list"><thead><tr><th>E-mail</th><th>Navn</th><th>Rolle</th><th>Inviteret af</th><th>Udløber</th><th></th></tr></thead><tbody>';
+            h += '<div class="table-scroll"><table class="list"><thead><tr><th>E-mail</th><th>Navn</th><th>Rolle</th><th>Niveauer</th><th>Inviteret af</th><th>Udløber</th><th></th></tr></thead><tbody>';
             data.invites.forEach(function (i) {
-                h += '<tr data-invite="' + i.id + '"><td>' + esc(i.email) + '</td><td>' + esc(i.name) + '</td><td>' + esc(data.roles[i.role] || i.role) + '</td>' +
+                h += '<tr data-invite="' + i.id + '"><td>' + esc(i.email) + '</td><td>' + esc(i.name) + '</td><td>' + esc(data.roles[i.role] || i.role) + '</td><td>' + levelBadges(i) + '</td>' +
                     '<td>' + esc(i.invited_by || '–') + '</td><td class="small ' + (i.expired ? 'warn' : 'muted') + '">' +
                     (i.expired ? 'Udløbet' : A.fmtDateTime(i.expires_at)) + '</td>' +
                     '<td class="actions"><button type="button" class="btn btn-small invite-renew">Nyt link</button> ' +
@@ -94,7 +112,7 @@ $(function () {
     $('#invite-form').on('submit', function (e) {
         e.preventDefault();
         var f = this;
-        A.api('invite_user', { email: f.email.value, name: f.name.value, role: f.role.value }).done(function (r) {
+        A.api('invite_user', { email: f.email.value, name: f.name.value, role: f.role.value, level_ids: checkedLevels($(f)) }).done(function (r) {
             showLink('Invitation oprettet', 'Linket virker i 7 dage og kan kun bruges én gang.', r);
             f.reset();
             load();
@@ -131,17 +149,14 @@ $(function () {
                 return;
             }
             var $lm = A.modal('Instruktørniveauer for ' + u.name, '<form class="stack"><div class="checks">' +
-                data.levels.map(function (l) {
-                    return '<label class="check" style="padding-left:' + (l.depth * 22) + 'px"><input type="checkbox" name="level" value="' + l.id + '"' +
-                        (u.level_ids.indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + '</label>';
-                }).join('') + '</div>' +
+                levelChecks(u.level_ids) + '</div>' +
                 '<p class="muted small">Niveauerne arver nedefra: et niveau giver automatisk også de niveauer, det står under. Vælg derfor kun det højeste niveau.</p>' +
                 (u.role === 'user' ? '<p class="muted small">Brugeren ser kun afstemninger, hvor alle datoernes kurser kan dækkes med de valgte niveauer.</p>'
                     : '<p class="muted small">Koordinatorer og administratorer ser altid alle afstemninger.</p>') +
                 '<div class="form-actions"><button type="button" class="btn modal-close">Annullér</button><button type="submit" class="btn btn-primary">Gem</button></div></form>');
             $lm.find('form').on('submit', function (e) {
                 e.preventDefault();
-                A.api('user_levels_set', { user_id: u.id, level_ids: $(this).find('[name=level]:checked').map(function () { return +this.value; }).get() })
+                A.api('user_levels_set', { user_id: u.id, level_ids: checkedLevels($(this)) })
                     .done(function () { $lm.close(); A.toast('Niveauerne er gemt', 'success'); load(); });
             });
         } else if (act === 'trainee') {
