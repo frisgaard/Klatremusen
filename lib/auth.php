@@ -206,6 +206,16 @@ function is_trainee(int $userId): bool
     return isset(trainee_user_ids()[$userId]);
 }
 
+/**
+ * Koordinatorer og administratorer med aktive rettigheder kan tildele vagter på alle afstemninger,
+ * uanset hvem der er arrangør, og uanset deres egne niveauer. At svare kræver derimod altid niveauet
+ * (can_cover_poll).
+ */
+function can_assign_shifts(?array $u): bool
+{
+    return is_staff($u);
+}
+
 function can_manage_poll(array $poll, ?array $u): bool
 {
     if (!$u) {

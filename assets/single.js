@@ -35,7 +35,7 @@ $(function () {
             : c.decided ? '<span class="badge badge-ok">Dato valgt</span>'
             : c.closed ? '<span class="badge badge-muted">Lukket uden dato</span>'
             : c.deadline_passed ? '<span class="badge badge-warn">Klar til fordeling</span>' : '<span class="badge">Afventer svar</span>';
-        var ready = c.published && !c.closed && c.can_manage;
+        var ready = c.published && !c.closed && c.can_assign;
         return '<section class="card single" data-id="' + esc(c.id) + '"><div class="schedule-head"><div>' +
             '<h2><a href="poll?id=' + encodeURIComponent(c.id) + '">' + esc(c.title) + '</a> ' + status + '</h2>' +
             '<div class="small">' + (c.category ? '<span class="cat-pill cat-' + esc(c.color) + '">' + esc(c.category) + '</span> ' : '') +
