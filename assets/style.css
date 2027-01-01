@@ -288,6 +288,8 @@ select:disabled { background: #f1f3f7; color: var(--muted); }
 .level-inherited { background: #fff; color: #64748b; border-style: dashed; }
 .level-tree { display: inline-flex; align-items: center; gap: 6px; }
 .tree-mark { color: #94a3b8; }
+.levels-table tbody tr.level-top:not(:first-child) td { border-top: 2px solid var(--line); }
+.levels-table tr.level-repeat td { padding-top: 4px; padding-bottom: 4px; }
 .badges { display: flex; flex-wrap: wrap; gap: 4px; }
 .checks { display: flex; flex-direction: column; gap: 6px; margin: 4px 0; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -411,3 +413,4 @@ textarea.htaccess { width: 100%; white-space: pre; word-break: normal; }
 .prio-badge.p1 { background: var(--primary); color: #fff; }
 .cell.prio { font-weight: 700; }
 .modal.modal-wide { width: min(1000px, 100%); }
+.nowrap { white-space: nowrap; }

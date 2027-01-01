@@ -1952,10 +1952,68 @@ function action_user_reset_mfa(array $in, array $user): array
 /* ============================================= instruktørniveauer og kurser */
 
 /**
- * Alle niveauer i træorden (forælder før børn), hver med parent_id, depth og
- * inherits (id'erne på alle niveauer den arver fra, nærmeste først).
+ * Alle niveauer i visningsorden: det niveau, der har flest underniveauer, først, og under det
+ * de niveauer, det arver fra (nærmeste først) – hvert niveau kun én gang. Hvert niveau har
+ * parent_id (det niveau, det arver fra), depth (indrykning i visningen), subs (antal
+ * underniveauer) og inherits (id'erne på alle niveauer det arver fra, nærmeste først).
  */
 function all_levels(): array
+{
+    return levels_display_order(levels_inheritance());
+}
+
+/**
+ * Niveauerne som kæder fra toppen og ned: ét element pr. række, hvor et underniveau, der
+ * allerede er vist under et andet topniveau, gentages med repeat = true (uden at fortsætte).
+ */
+function levels_tree_rows(array $levels): array
+{
+    $byId = array_column($levels, null, 'id');
+    $rows = [];
+    $seen = [];
+    foreach (levels_tops($levels) as $top) {
+        $depth = 0;
+        for ($id = $top['id']; $id !== null && isset($byId[$id]); $id = $byId[$id]['parent_id'], $depth++) {
+            $repeat = isset($seen[$id]);
+            $rows[] = ['id' => $id, 'depth' => $depth, 'repeat' => $repeat];
+            if ($repeat) {
+                break;
+            }
+            $seen[$id] = true;
+        }
+    }
+    return $rows;
+}
+
+/** Topniveauerne (som intet andet niveau arver fra), dem med flest underniveauer først */
+function levels_tops(array $levels): array
+{
+    $hasHeir = [];
+    foreach ($levels as $l) {
+        if ($l['parent_id'] !== null) {
+            $hasHeir[$l['parent_id']] = true;
+        }
+    }
+    $tops = array_values(array_filter($levels, fn($l) => !isset($hasHeir[$l['id']])));
+    usort($tops, fn($a, $b) => [count($b['inherits']), $a['name']] <=> [count($a['inherits']), $b['name']]);
+    return $tops;
+}
+
+/** Hvert niveau én gang i visningsorden (se all_levels) */
+function levels_display_order(array $levels): array
+{
+    $byId = array_column($levels, null, 'id');
+    $out = [];
+    foreach (levels_tree_rows($levels) as $r) {
+        if (!$r['repeat']) {
+            $out[] = $byId[$r['id']] + ['depth' => $r['depth'], 'subs' => count($byId[$r['id']]['inherits'])];
+        }
+    }
+    return $out;
+}
+
+/** Niveauerne med parent_id og inherits (uden bestemt rækkefølge) */
+function levels_inheritance(): array
 {
     $rows = db()->query('SELECT id, name, parent_id FROM instructor_levels ORDER BY name')->fetchAll();
     $byId = [];
@@ -1969,13 +2027,13 @@ function all_levels(): array
         $children[($p !== null && isset($byId[$p])) ? $p : 0][] = $l['id'];
     }
     $out = [];
-    $walk = function (int $parent, int $depth, array $ancestors) use (&$walk, &$out, $byId, $children): void {
+    $walk = function (int $parent, array $ancestors) use (&$walk, &$out, $byId, $children): void {
         foreach ($children[$parent] ?? [] as $id) {
-            $out[] = $byId[$id] + ['depth' => $depth, 'inherits' => $ancestors];
-            $walk($id, $depth + 1, array_merge([$id], $ancestors));
+            $out[] = $byId[$id] + ['inherits' => $ancestors];
+            $walk($id, array_merge([$id], $ancestors));
         }
     };
-    $walk(0, 0, []);
+    $walk(0, []);
     return $out;
 }
 
@@ -2004,7 +2062,7 @@ function action_levels_list(array $in, array $user): array
         $extra[(int)$r['id']] = ['users' => (int)$r['users'], 'categories' => (string)$r['categories']];
     }
     $levels = array_map(fn($l) => $l + $extra[$l['id']], all_levels());
-    return ['levels' => $levels, 'can_edit' => is_site_admin($user)];
+    return ['levels' => $levels, 'tree' => levels_tree_rows($levels), 'can_edit' => is_site_admin($user)];
 }
 
 function action_level_save(array $in, array $user): array

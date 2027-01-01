@@ -36,10 +36,18 @@ $(function () {
         } else {
             h += '<div class="table-scroll"><table class="list levels-table"><thead><tr><th>Navn</th><th>Kan også (arver)</th><th>Brugere</th><th>Kræves af</th>' +
                 (data.can_edit ? '<th></th>' : '') + '</tr></thead><tbody>';
-            data.levels.forEach(function (l) {
-                h += '<tr data-id="' + l.id + '"><td><span class="level-tree" style="padding-left:' + (l.depth * 22) + 'px">' +
-                    (l.depth ? '<span class="tree-mark" aria-hidden="true">└</span>' : '') +
-                    '<span class="level-badge">' + esc(l.name) + '</span></span></td>' +
+            // Det niveau med flest underniveauer først, og under det de niveauer, det arver fra
+            data.tree.forEach(function (r) {
+                var l = levelById(r.id);
+                var name = '<span class="level-tree" style="padding-left:' + (r.depth * 22) + 'px">' +
+                    (r.depth ? '<span class="tree-mark" aria-hidden="true">└</span>' : '') +
+                    '<span class="level-badge' + (r.repeat ? ' level-inherited' : '') + '">' + esc(l.name) + '</span>' +
+                    (r.repeat ? ' <span class="muted small nowrap">– se ovenfor</span>' : '') + '</span>';
+                if (r.repeat) {
+                    h += '<tr class="level-repeat' + (r.depth ? '' : ' level-top') + '"><td>' + name + '</td><td colspan="' + (data.can_edit ? 4 : 3) + '"></td></tr>';
+                    return;
+                }
+                h += '<tr data-id="' + l.id + '"' + (r.depth ? '' : ' class="level-top"') + '><td>' + name + '</td>' +
                     '<td>' + (l.inherits.length ? names(l.inherits).map(function (n) { return '<span class="level-badge level-inherited">' + esc(n) + '</span>'; }).join(' ')
                         : '<span class="muted">–</span>') + '</td>' +
                     '<td>' + l.users + '</td><td>' + (l.categories ? esc(l.categories) : '<span class="muted">Intet kursus</span>') + '</td>' +
