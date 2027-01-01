@@ -388,7 +388,7 @@ function action_get_poll(array $in, array $user): array
     $poll = load_poll_for($in, $user, 'id');
     $manage = can_manage_poll($poll, $user);
     $own = own_participant($poll, $user);
-    $hidden = (bool)$poll['hide_results'] && !$manage;
+    $hidden = (bool)$poll['hide_results'] && !$manage && !can_assign_shifts($user);   // svarene skal ses for at kunne tildele
     $db = db();
 
     $options = fetch_options($poll);
@@ -599,6 +599,7 @@ function action_get_poll(array $in, array $user): array
         'missing_levels' => $covers ? [] : missing_level_names($poll, (int)$user['id']),
         'categories'     => categories_public(),
         'can_manage'     => $manage,
+        'can_assign'     => can_assign_shifts($user),
         'can_approve'    => is_staff($user),
         'can_delete'     => is_staff($user) && poll_answer_count($poll['id']) === 0,
         'can_publish'    => is_staff($user) && $poll['published_at'] === null,
@@ -1008,7 +1009,7 @@ function action_single_list(array $in, array $user): array
             'dates' => array_map(fn($o) => ['date' => $o['date'], 'start' => $o['start_time'], 'end' => $o['end_time']], $shown),
             'decided' => (bool)$final, 'closed' => (bool)$p['closed'], 'published' => $p['published_at'] !== null,
             'deadline' => $p['deadline'], 'deadline_passed' => deadline_passed($p), 'answers' => (int)$p['answers'],
-            'assigned' => $assigned->fetchAll(PDO::FETCH_COLUMN), 'can_manage' => can_manage_poll($p, $user),
+            'assigned' => $assigned->fetchAll(PDO::FETCH_COLUMN), 'can_assign' => can_assign_shifts($user),
         ];
     }
     usort($out, fn($a, $b) => strcmp($a['dates'][0]['date'], $b['dates'][0]['date']) ?: compare_titles($a['title'], $b['title']));
@@ -1018,8 +1019,7 @@ function action_single_list(array $in, array $user): array
 /** De bedste datoer og vagter på et enkeltkursus. apply = vælg option_ids og gem (kun efter svarfristen). */
 function action_single_allocate(array $in, array $user): array
 {
-    $poll = load_poll_for($in, $user);
-    require_manage($poll, $user);
+    $poll = load_poll_for($in, $user);   // handlingen kræver en aktiv koordinator- eller administratorrolle
     if ($poll['kind'] !== 'suggest') {
         throw new ApiError('Kun enkeltkurser med forslag til datoer kan fordeles her.', 422);
     }
@@ -1524,8 +1524,8 @@ function action_event_staff_set(array $in, array $user): array
 function action_assign_set(array $in, array $user): array
 {
     $poll = load_poll_for($in, $user);
-    if (!can_manage_poll($poll, $user)) {
-        throw new ApiError('Kun arrangøren kan tildele instruktører.', 403);
+    if (!can_assign_shifts($user)) {
+        throw new ApiError('Kun koordinatorer og administratorer kan tildele vagter.', 403);
     }
     $oid = (int)($in['option_id'] ?? 0);
     $opt = null;

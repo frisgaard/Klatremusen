@@ -113,7 +113,7 @@ $(function () {
                 '</section>';
         }
         if (p.can_vote && !data.can_answer) {
-            return '<section class="banner banner-warn level-banner"><div>🔒 Du kan ikke svare, fordi du mangler ' + (data.missing_levels.length > 1 ? 'niveauerne' : 'niveauet') + ' <strong>' + esc(data.missing_levels.join(', ')) + '</strong>. Det gælder også koordinatorer og administratorer.</div></section>';
+            return '<section class="banner banner-warn level-banner"><div>🔒 Du kan ikke svare, fordi du mangler ' + (data.missing_levels.length > 1 ? 'niveauerne' : 'niveauet') + ' <strong>' + esc(data.missing_levels.join(', ')) + '</strong>. ' + (data.can_assign ? 'Du kan stadig tildele vagter.' : '') + '</div></section>';
         }
         if (data.priority_mode) {
             var mine = data.my_priority, n = data.my_priority_count, sch = esc(p.schedule.name);
@@ -293,14 +293,14 @@ $(function () {
                     (p.allow_maybe && o.maybe ? '<span class="sum-maybe"> (+' + o.maybe + ')</span>' : '') + '</td>';
             });
             h += '</tr>';
-            if (data.can_manage || data.options.some(function (o) { return o.assigned.length || o.cancellations.length || o.staffing_alert; })) {
+            if (data.can_assign || data.options.some(function (o) { return o.assigned.length || o.cancellations.length || o.staffing_alert; })) {
                 h += '<tr class="assign-row"><th class="name-col small muted">Tildelt</th>';
                 data.options.forEach(function (o) {
                     h += '<td class="' + colCls(o) + '">' + o.assigned.map(function (a) {
                         return '<div class="assigned-name' + (a.trainee ? ' is-trainee' : '') + '">' + esc(a.name) + (a.trainee ? ' <span class="badge badge-trainee">føl</span>' : '') + '</div>';
                     }).join('') + (o.helpers ? '<div class="assigned-name is-helper">+ ' + o.helpers + (o.helpers === 1 ? ' hjælper' : ' hjælpere') + '</div>' : '') +
                         o.cancellations.map(cancellationHtml).join('') + eventHtml(o) + alertHtml(o.staffing_alert) +
-                        (data.can_manage && !(p.same_instructor && courseOptions().indexOf(o) < 0) ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') +
+                        (data.can_assign && !(p.same_instructor && courseOptions().indexOf(o) < 0) ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') +
                         (o.event && !o.past ? '<button type="button" class="btn btn-tiny event-staff" data-opt="' + o.id + '">Bemanding</button>' : '') + '</td>';
                 });
                 h += '</tr>';
