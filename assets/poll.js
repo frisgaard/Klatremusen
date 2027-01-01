@@ -601,13 +601,14 @@ $(function () {
         var $m = A.modal('Rediger afstemning',
             '<form class="edit-form">' +
             '<label class="field"><span>Titel *</span><input type="text" name="title" maxlength="200" required></label>' +
+            (p.kind ? '<label class="field"><span>Kursuskategori' + (p.kind === 'suggest' ? ' (gælder alle datoer)' : '') + '</span>' + catSelect('category_id', p.category_id, null, true) + '</label>' : '') +
+            (p.type === 'date' ? '<fieldset class="field edit-dates"><legend>Dato og tidsrum</legend><div class="edit-date-rows"></div></fieldset>' : '') +
             '<label class="field"><span>Beskrivelse</span><textarea name="description" rows="4" maxlength="5000"></textarea></label>' +
             '<div class="field-row"><label class="field"><span>Sted</span><input type="text" name="location" maxlength="300"></label>' +
             '<label class="field"><span>Arrangør</span><input type="text" name="author_name" maxlength="80"></label></div>' +
             (data.priority_mode ? '' : '<label class="check"><input type="checkbox" name="allow_maybe"> Tillad "Hvis nødvendigt"</label>') +
             '<label class="check"><input type="checkbox" name="hide_results"> Skjul svar for deltagerne</label>' +
             (data.priority_mode ? '' : '<label class="check"><input type="checkbox" name="use_limit"> Maks. antal "ja" pr. mulighed <input type="number" name="limit_per_option" min="1" class="input-small"></label>') +
-            (p.kind === 'suggest' ? '<label class="field"><span>Kursuskategori (gælder alle datoer)</span>' + catSelect('category_id', p.category_id, null, true) + '</label>' : '') +
             (data.priority_mode
                 ? '<p class="hint">Svarfrist og tildeling af vagter følger vagtplanen ' + esc(p.schedule.name) + ' og rettes under <a href="schedules">Vagtplaner</a>.</p>'
                 : '<div class="field-row"><label class="field"><span>Sidste svarfrist *</span><input type="datetime-local" name="deadline" required></label>' +
@@ -624,23 +625,151 @@ $(function () {
             $(f).on('change', '[name=use_limit]', sync); sync();
         }
         f.hide_results.checked = p.hide_results;
+        var dates = p.type === 'date' ? dateEditor($m, f) : null;
         $(f).on('submit', function (e) {
             e.preventDefault();
-            if (!pm && p.allow_maybe && !f.allow_maybe.checked) {
-                A.confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?', 'Fortsæt').done(save);
-            } else {
-                save();
-            }
+            var err = dates ? dates.error() : '';
+            if (err) { A.toast(err, 'error'); return; }
+            askAnswers().then(askTitle).then(function () {
+                return !pm && p.allow_maybe && !f.allow_maybe.checked
+                    ? A.confirm('Eksisterende "Hvis nødvendigt"-svar bliver ændret til "Nej". Fortsæt?', 'Fortsæt') : null;
+            }).done(save);
         });
+        /** Er der svaret, skal arrangøren vide, at svarene følger med over på de nye datoer */
+        function askAnswers() {
+            var n = data.participants.length, ids = {};
+            data.options.forEach(function (o) { o.assigned.forEach(function (a) { ids[a.user_id] = 1; }); });
+            var t = Object.keys(ids).length;
+            if (!dates || (!n && !t) || !dates.changed()) return $.Deferred().resolve().promise();
+            return A.confirm('Gem ændringerne?\n\n' + n + (n === 1 ? ' person har' : ' personer har') + ' allerede svaret' +
+                (t ? ', og ' + t + ' er tildelt en vagt' : '') +
+                '. Svar og tildelinger bevares, men ingen får automatisk besked om ændringen.' +
+                (dates.categoryChanged() ? '\n\nNogle af dem har måske ikke det niveau, den nye kategori kræver.' : ''), 'Gem alligevel');
+        }
+        /** Ny kategori eller dato: spørg, om titlen skal være "<kategori> - <måned> <årstal>" */
+        function askTitle() {
+            var want = dates && dates.titleChanged() ? dates.title() : '', cur = $.trim(f.title.value), d = $.Deferred();
+            if (!want || want === cur) return d.resolve().promise();
+            A.confirm('Skal titlen være «' + want + '»?\n\nNu er den «' + cur + '».', 'Ja, skift titlen', false, 'Behold titlen')
+                .done(function () { f.title.value = want; d.resolve(); })
+                .fail(function (why) { if (why === 'no') d.resolve(); else d.reject(); });   // Escape: tilbage til formularen
+            return d.promise();
+        }
         function save() {
             A.api('update_poll', base({
                 title: f.title.value, description: f.description.value, location: f.location.value, author_name: f.author_name.value,
                 allow_maybe: pm ? p.allow_maybe : f.allow_maybe.checked, hide_results: f.hide_results.checked,
                 limit_per_option: pm ? (p.limit_per_option || '') : (f.use_limit.checked ? f.limit_per_option.value : ''),
                 deadline: pm ? p.deadline : f.deadline.value, assign_date: pm ? p.assign_date : f.assign_date.value,
-                category_id: f.category_id ? f.category_id.value : undefined
-            })).done(function () { $m.close(); A.toast('Gemt', 'success'); load(); });
+                category_id: f.category_id ? f.category_id.value : undefined,
+                options: dates && dates.changed() ? dates.payload() : undefined
+            })).done(function (r) {
+                $m.close();
+                if (r.conflicts && r.conflicts.length) {
+                    A.toast('Gemt – men overlapper med «' + r.conflicts[0].title + '»' + (r.conflicts.length > 1 ? ' m.fl.' : ''), 'error');
+                } else {
+                    A.toast('Gemt', 'success');
+                }
+                load();
+            });
         }
+    }
+
+    /** Dato og tidsrum for hver af afstemningens datoer i "Rediger afstemning" */
+    function dateEditor($m, f) {
+        var p = data.poll, fixed = p.kind === 'fixed', $box = $m.find('.edit-date-rows');
+        var row = function (o) { return { id: o.id, date: o.date, start: o.start || '', end: o.end || '', all_day: !o.start, category: o.category }; };
+        var orig = data.options.map(row), rows = data.options.map(row), lastCat = catById(p.category_id);
+
+        function cat(r) { return f.category_id ? catById(+f.category_id.value) : catById(r.category); }
+        function categoryChanged() { return !!f.category_id && +f.category_id.value !== p.category_id; }
+        function origOf(r) { return orig.filter(function (o) { return o.id === r.id; })[0]; }
+        function moved(r) { var o = origOf(r); return !o || o.date !== r.date; }
+        function rowChanged(r) { var o = origOf(r); return !o || o.date !== r.date || o.start !== r.start || o.end !== r.end || o.all_day !== r.all_day; }
+        function gap() { var c = fixed ? cat() : null; return c && c.gap_days && rows.length === c.sessions ? c.gap_days : 0; }
+        function applyGap() {
+            var g = gap();
+            if (!g || !rows[0].date) return;
+            rows.forEach(function (r, i) {
+                if (!i) return;
+                var d = A.parseDate(rows[0].date); d.setDate(d.getDate() + i * g); r.date = A.ymd(d);
+            });
+        }
+        function rowError(r, i) {
+            if (!r.date) return 'Vælg en dato.';
+            if (moved(r) && r.date < A.ymd(new Date())) return 'Datoen er overstået.';
+            if (fixed && p.schedule && moved(r) && (r.date < p.schedule.start || r.date > p.schedule.end)) return 'Datoen ligger uden for vagtplanen ' + p.schedule.name + '.';
+            if (fixed && p.schedule && moved(r) && r.date < p.schedule.assign_date) return 'Vagterne tildeles først ' + A.fmtDate(p.schedule.assign_date, true) + '.';
+            if (fixed && rows.some(function (o, j) { return j !== i && o.date === r.date; })) return 'Gangene skal ligge på forskellige datoer.';
+            return rowChanged(r) || categoryChanged() ? A.courseTimeError(cat(r), r.start, r.end, r.all_day) : '';
+        }
+        function render() {
+            var g = gap(), c = fixed ? cat() : null;
+            $box.html((g ? '<p class="muted small">' + esc(c.name) + ' holdes ' + esc(A.gapText(c.gap, c.gap_unit)) + ' – ret datoen for 1. gang, så følger de næste med.</p>' : '') +
+                rows.map(function (r, i) {
+                    var k = cat(r);
+                    return '<div class="edit-date" data-i="' + i + '">' + (fixed && rows.length > 1 ? '<strong class="session-no">Gang ' + (i + 1) + '</strong>' : '') +
+                        '<div class="field-row"><label class="field"><span>Dato</span><input type="date" class="ed-date" value="' + esc(r.date) + '"' + (g && i ? ' readonly tabindex="-1"' : '') + '></label>' +
+                        '<label class="field"><span>Fra</span><input type="time" class="ed-start" value="' + esc(r.start) + '"' + (r.all_day && !(k && k.start) ? ' disabled' : '') + '></label>' +
+                        '<label class="field"><span>Til</span><input type="time" class="ed-end" value="' + esc(r.end) + '"' + (r.all_day && !(k && k.start) ? ' disabled' : '') + '></label></div>' +
+                        (k && k.start ? '' : '<label class="check"><input type="checkbox" class="ed-allday"' + (r.all_day ? ' checked' : '') + '> Hele dagen</label>') +
+                        '<div class="ed-error field-error">' + esc(rowError(r, i)) + '</div></div>';
+                }).join(''));
+        }
+        function errors() { $box.find('.edit-date').each(function (i) { $(this).find('.ed-error').text(rowError(rows[i], i)); }); }
+
+        $box.on('input change', '.ed-date, .ed-start, .ed-end', function () {
+            var $r = $(this).closest('.edit-date'), i = $r.data('i'), r = rows[i];
+            r.date = $r.find('.ed-date').val(); r.start = $r.find('.ed-start').val(); r.end = $r.find('.ed-end').val();
+            if (r.start || r.end) r.all_day = false;
+            if (!i) { applyGap(); $box.find('.edit-date').each(function (j) { if (j) $(this).find('.ed-date').val(rows[j].date); }); }
+            errors();
+        }).on('change', '.ed-allday', function () {
+            var r = rows[$(this).closest('.edit-date').data('i')];
+            r.all_day = this.checked;
+            if (r.all_day) r.start = r.end = '';
+            render();
+        });
+        $(f).on('change', '[name=category_id]', function () {
+            var c = cat();
+            // Et fast kursus har én dato pr. gang
+            if (fixed) {
+                var n = categoryChanged() ? Math.max(1, c.sessions || 1) : orig.length;
+                rows = rows.slice(0, n);
+                while (rows.length < n) {
+                    var back = orig[rows.length];
+                    rows.push(back ? $.extend({}, back) : { id: 0, date: '', start: '', end: '', all_day: true, category: c.id });
+                }
+            }
+            // Standardtider følger den nye kategori; egne tider bevares
+            rows.forEach(function (r) {
+                if (r.all_day || (lastCat && r.start === (lastCat.start || '') && r.end === (lastCat.end || ''))) {
+                    r.start = c.start || ''; r.end = c.end || ''; r.all_day = !c.start;
+                }
+            });
+            lastCat = c;
+            applyGap();
+            render();
+        });
+        render();
+        return {
+            categoryChanged: categoryChanged,
+            changed: function () { return categoryChanged() || rows.length !== orig.length || rows.some(rowChanged); },
+            titleChanged: function () { return categoryChanged() || rows.length !== orig.length || rows.some(moved); },
+            title: function () {
+                var names = {};
+                rows.forEach(function (r) { var c = cat(r); names[c ? c.name : ''] = 1; });
+                names = Object.keys(names);
+                return names.length === 1 && names[0] ? A.courseTitle(names[0], rows.map(function (r) { return r.date; })) : '';
+            },
+            error: function () {
+                var msg = '';
+                rows.some(function (r, i) { var e = rowError(r, i); if (e) msg = (rows.length > 1 ? (fixed ? 'Gang ' : 'Dato ') + (i + 1) + ': ' : '') + e; return !!e; });
+                errors();
+                return msg;
+            },
+            payload: function () { return rows.map(function (r) { return { id: r.id, date: r.date, start: r.start, end: r.end, all_day: r.all_day }; }); }
+        };
     }
 
     /** Vælger til kursus (K1, Ny i klatring, …). Med optionId bruges den til at ændre en eksisterende dato. */

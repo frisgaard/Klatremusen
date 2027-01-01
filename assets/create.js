@@ -48,24 +48,12 @@ $(function () {
        Er den skrevet manuelt, spørges der, før den overskrives. */
     var lastAutoTitle = '', kept = null, titleTimer = null;
 
-    function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
     function chosenDates() {
         return kind() === 'suggest' ? Object.keys(selected) : fixedRows.map(function (r) { return r.date; }).filter(Boolean);
     }
-    /** "Marts 2027", "Marts–April 2027" eller "December 2027–Januar 2028" */
-    function monthText(dates) {
-        if (!dates.length) return '';
-        dates = dates.slice().sort();
-        var a = dates[0].split('-'), b = dates[dates.length - 1].split('-');
-        var ma = cap(A.MONTHS_LONG[+a[1] - 1]), mb = cap(A.MONTHS_LONG[+b[1] - 1]);
-        if (a[0] === b[0] && a[1] === b[1]) return ma + ' ' + a[0];
-        return a[0] === b[0] ? ma + '–' + mb + ' ' + a[0] : ma + ' ' + a[0] + '–' + mb + ' ' + b[0];
-    }
     function suggestedTitle() {
         var c = category();
-        if (!c) return '';
-        var m = monthText(chosenDates());
-        return m ? c.name + ' - ' + m : c.name;
+        return c ? A.courseTitle(c.name, chosenDates()) : '';
     }
     function titleSoon() { clearTimeout(titleTimer); titleTimer = setTimeout(autoTitle, 400); }
     function autoTitle() {
