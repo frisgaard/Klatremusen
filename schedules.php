@@ -6,8 +6,13 @@ require __DIR__ . '/lib/layout.php';
 $user = require_page_staff();
 page_header('Vagtplaner', 'page-schedules');
 ?>
+<div class="page-tabs" role="tablist" aria-label="Vagtplaner">
+    <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="panel-plan" aria-selected="true" class="active">Fast vagtplan</button>
+    <button type="button" role="tab" id="tab-single" data-tab="single" aria-controls="panel-single" aria-selected="false" tabindex="-1">Enkeltkurser</button>
+</div>
+<div id="panel-plan" role="tabpanel" aria-labelledby="tab-plan">
 <section class="card">
-    <h1>Vagtplaner</h1>
+    <h1>Fast vagtplan</h1>
     <p class="muted">En vagtplan dækker en måned eller et halvår og får navn efter perioden, fx <em>Marts 2027</em> eller <em>1. halvår 2027</em>.
         Kurser tilknyttes ved at oprette en afstemning af typen <strong>Fast kursus i vagtplan</strong>.</p>
     <p class="muted small">Svarfristen og datoen for tildeling sættes på vagtplanen og gælder alle dens kurser. Instruktørerne prioriterer kurserne
@@ -42,5 +47,18 @@ page_header('Vagtplaner', 'page-schedules');
     <p class="muted small" id="schedule-name-preview"></p>
 </section>
 <div id="schedules-app"><div class="loading">Indlæser…</div></div>
+</div>
+<div id="panel-single" role="tabpanel" aria-labelledby="tab-single" hidden>
+    <section class="card">
+        <h1>Enkeltkurser</h1>
+        <p class="muted">Kurser, hvor instruktørerne svarer på <strong>forslag til datoer</strong>. Når svarfristen er overskredet, finder
+            <strong>🎯 Find bedste dato</strong> de datoer, der kan bemandes bedst, og fordeler vagterne.</p>
+        <p class="muted small"><em>Ja</em> tæller som 1. prioritet (primær) og <em>Hvis nødvendigt</em> som 2. Der vælges lige så mange datoer,
+            som kursustypen har gange. Reglerne er de samme som i den faste vagtplan: flest muligt får deres primære ønske, alle får én vagt,
+            før nogen får to, og som hovedregel får ingen mere end én vagt pr. kalendermåned.</p>
+        <a class="btn btn-small btn-primary" href="new?kind=suggest">+ Nyt enkeltkursus</a>
+    </section>
+    <div id="single-app"><div class="loading">Indlæser…</div></div>
+</div>
 <?php
-page_footer(['schedules.js']);
+page_footer(['schedules.js', 'single.js']);

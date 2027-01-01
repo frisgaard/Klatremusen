@@ -19,7 +19,7 @@ $(function () {
         return A.api('get_poll', { id: pollId }, 'GET')
             .done(function (d) {
                 data = d;
-                if (editing && !d.poll.can_vote) editing = null;
+                if (editing && (!d.poll.can_vote || !d.can_answer)) editing = null;
                 if (!editing) startDefaultEditing();
                 document.title = d.poll.title + ' · klatremusen';
                 render();
@@ -35,7 +35,7 @@ $(function () {
 
     function startDefaultEditing() {
         // Faste kurser i en vagtplan besvares med en prioritet på vagtplanens side
-        editing = (data.poll.can_vote && !data.own && !data.priority_mode) ? { votes: {} } : null;
+        editing = (data.poll.can_vote && data.can_answer && !data.own && !data.priority_mode) ? { votes: {} } : null;
     }
     function prioUrl() { return 'prioritize?schedule=' + data.poll.schedule.id; }
     function prioBadge(n) { return n ? '<span class="prio-badge' + (n === 1 ? ' p1' : '') + '" title="' + n + '. prioritet' + (n === 1 ? ' (primær)' : '') + '">' + n + '</span>' : ''; }
@@ -85,6 +85,7 @@ $(function () {
             (data.can_publish ? '<button type="button" class="btn btn-small btn-primary" data-act="publish">📣 Meld færdig</button>' : '') +
             '<button type="button" class="btn btn-small" data-act="edit">✏️ Rediger</button>' +
             (p.kind !== 'fixed' ? '<button type="button" class="btn btn-small" data-act="options">🗓 Muligheder</button>' : '') +
+            (p.kind === 'suggest' && p.published_at && !p.closed ? '<a class="btn btn-small' + (p.deadline_passed ? ' btn-primary' : '') + '" href="schedules#enkeltkurser">🎯 Find bedste dato</a>' : '') +
             '<a class="btn btn-small" href="' + esc(exportUrl('&format=csv')) + '">⬇️ Eksportér CSV</a>' +
             '<a class="btn btn-small" href="mailto:?subject=' + encodeURIComponent(p.title) + '&body=' + encodeURIComponent('Hej\n\nSvar venligst her: ' + shareUrl() + '\n') + '">✉️ Send på mail</a>' +
             (p.closed
@@ -96,19 +97,23 @@ $(function () {
             '</div></section>';
     }
 
-    function finalOption() {
-        var id = data.poll.final_option_id;
-        return data.options.filter(function (o) { return o.id === id; })[0] || null;
-    }
+    function finalOptions() { return data.options.filter(function (o) { return o.final; }); }
+    /** Kursets gange: på et enkeltkursus kun de valgte datoer, ellers alle */
+    function courseOptions() { return data.poll.kind === 'suggest' && data.poll.sessions > 1 ? finalOptions() : data.options; }
 
     function renderStatus() {
-        var p = data.poll, f = finalOption();
+        var p = data.poll, f = finalOptions();
         if (p.closed) {
             return '<section class="banner banner-final">' +
-                (f ? '<div><div class="small">Afstemningen er afsluttet – det blev:</div><strong class="final-label">' + esc(A.optionLabel(f, p.type)) + '</strong></div>' +
-                    (p.type === 'date' ? '<a class="btn btn-primary" href="' + esc(exportUrl('&format=ics&option=' + f.id)) + '">📅 Tilføj til kalender</a>' : '')
+                (f.length ? '<div><div class="small">Afstemningen er afsluttet – det blev:</div>' + f.map(function (o) {
+                    return '<div class="final-row"><strong class="final-label">' + esc(A.optionLabel(o, p.type)) + '</strong>' +
+                        (p.type === 'date' ? ' <a class="btn btn-small btn-primary" href="' + esc(exportUrl('&format=ics&option=' + o.id)) + '">📅 Tilføj til kalender</a>' : '') + '</div>';
+                }).join('') + '</div>'
                     : '<div><strong>Afstemningen er lukket.</strong> Der kan ikke længere afgives svar.</div>') +
                 '</section>';
+        }
+        if (p.can_vote && !data.can_answer) {
+            return '<section class="banner banner-warn level-banner"><div>🔒 Du kan ikke svare, fordi du mangler ' + (data.missing_levels.length > 1 ? 'niveauerne' : 'niveauet') + ' <strong>' + esc(data.missing_levels.join(', ')) + '</strong>. Det gælder også koordinatorer og administratorer.</div></section>';
         }
         if (data.priority_mode) {
             var mine = data.my_priority, n = data.my_priority_count, sch = esc(p.schedule.name);
@@ -248,7 +253,7 @@ $(function () {
         var inner = t === 'date'
             ? (function () {
                 var d = A.parseDate(o.date);
-                var gang = data.poll.sessions > 1 ? data.options.indexOf(o) + 1 : 0;
+                var gang = data.poll.sessions > 1 ? courseOptions().indexOf(o) + 1 : 0;
                 return (gang ? '<div class="session-badge">Gang ' + gang + '/' + data.poll.sessions + '</div>' : '') + '<div class="oh-m">' + A.MONTHS[d.getMonth()] + '</div><div class="oh-d">' + d.getDate() + '</div>' +
                     '<div class="oh-w">' + A.DAYS[d.getDay()] + '</div><div class="oh-t">' + esc(A.fmtTime(o)) + '</div>' +
                     (o.category ? '<div class="pill pill-cat cat-' + esc(o.category_color) + '">' + esc(o.category_label) + '</div>' : '');
@@ -259,8 +264,8 @@ $(function () {
     }
 
     function renderTable() {
-        var p = data.poll, best = bestIds(), fid = p.final_option_id;
-        var colCls = function (o) { return (o.id === fid ? ' is-final' : '') + (best[o.id] && !p.closed ? ' is-best' : ''); };
+        var p = data.poll, best = bestIds();
+        var colCls = function (o) { return (o.final ? ' is-final' : '') + (best[o.id] && !p.closed ? ' is-best' : ''); };
         var count = data.results_hidden ? '' : data.participants.length + (data.participants.length === 1 ? ' deltager' : ' deltagere');
 
         var h = '<table class="grid"><thead><tr><th class="name-col">' + esc(count) + '</th>';
@@ -295,7 +300,7 @@ $(function () {
                         return '<div class="assigned-name' + (a.trainee ? ' is-trainee' : '') + '">' + esc(a.name) + (a.trainee ? ' <span class="badge badge-trainee">føl</span>' : '') + '</div>';
                     }).join('') + (o.helpers ? '<div class="assigned-name is-helper">+ ' + o.helpers + (o.helpers === 1 ? ' hjælper' : ' hjælpere') + '</div>' : '') +
                         o.cancellations.map(cancellationHtml).join('') + eventHtml(o) + alertHtml(o.staffing_alert) +
-                        (data.can_manage ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') +
+                        (data.can_manage && !(p.same_instructor && courseOptions().indexOf(o) < 0) ? '<button type="button" class="btn btn-tiny assign" data-opt="' + o.id + '">Tildel</button>' : '') +
                         (o.event && !o.past ? '<button type="button" class="btn btn-tiny event-staff" data-opt="' + o.id + '">Bemanding</button>' : '') + '</td>';
                 });
                 h += '</tr>';
@@ -316,7 +321,7 @@ $(function () {
 
     function viewRow(pt, colCls) {
         var p = data.poll, mine = data.own && data.own.id === pt.id;
-        var canEdit = p.can_vote && mine && !editing && !data.priority_mode;
+        var canEdit = p.can_vote && data.can_answer && mine && !editing && !data.priority_mode;
         var canDelete = (mine && !p.closed) || data.can_manage;
         var h = '<tr class="' + (mine ? 'own-row' : '') + '"><th class="name-col"><span class="pname">' + esc(pt.name) + '</span>' +
             (mine ? ' <span class="badge">Dig</span>' : '') +
@@ -515,12 +520,12 @@ $(function () {
     /* Tildel instruktører og føl til en dato */
     $app.on('click', '.assign', function () {
         var o = data.options.filter(function (x) { return x.id === +$(this).data('opt'); }.bind(this))[0];
-        var whole = data.poll.same_instructor;
-        var title = whole ? 'Tildel hele kurset (' + data.options.length + ' gange)' : 'Tildel – ' + A.optionLabel(o, data.poll.type);
+        var whole = data.poll.same_instructor, course = courseOptions();
+        var title = whole ? 'Tildel hele kurset (' + course.length + ' gange)' : 'Tildel – ' + A.optionLabel(o, data.poll.type);
         var people = data.participants.filter(function (pt) { return pt.user_id != null; });
         // Samme instruktør på alle gange: man skal have sagt ja (eller hvis nødvendigt) til alle gangene
         var minVote = function (pt) {
-            return whole ? Math.min.apply(null, data.options.map(function (x) { return pt.votes[x.id] || 0; })) : (pt.votes[o.id] || 0);
+            return whole ? Math.min.apply(null, course.map(function (x) { return pt.votes[x.id] || 0; })) : (pt.votes[o.id] || 0);
         };
         var prio = function (pt) { return pt.priority || 999; };
         people.sort(function (a, b) { return (data.priority_mode ? prio(a) - prio(b) : 0) || minVote(b) - minVote(a) || a.name.localeCompare(b.name, 'da'); });
@@ -529,7 +534,7 @@ $(function () {
             return;
         }
         var $m = A.modal(title, '<form class="stack">' +
-            (whole ? '<p class="alert">Kurset skal have <strong>samme instruktør på alle gange</strong>. Tildelingen gælder alle ' + data.options.length +
+            (whole ? '<p class="alert">Kurset skal have <strong>samme instruktør på alle gange</strong>. Tildelingen gælder alle ' + course.length +
                 ' gange, og kun dem, der har sagt ja til alle gangene, kan vælges.</p>' : '') +
             '<p class="muted small">Vælg de instruktører og føl, der skal undervise. Hver tildeling tæller som et kursus' +
             ' – også for føl, der er føl til et bestemt antal kurser.</p>' +

@@ -296,6 +296,7 @@ require_once __DIR__ . '/mail.php';
 require_once __DIR__ . '/shifts.php';
 require_once __DIR__ . '/publish.php';
 require_once __DIR__ . '/schedule.php';
+require_once __DIR__ . '/single.php';
 require_once __DIR__ . '/support.php';
 require_once __DIR__ . '/certs.php';
 

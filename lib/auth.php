@@ -87,6 +87,36 @@ function can_view_poll(array $poll, ?array $u): bool
     return (bool)$st->fetchColumn();
 }
 
+/**
+ * Har brugeren selv de niveauer, alle afstemningens kurser kræver? Gælder alle roller: koordinatorer
+ * og administratorer kan se alle afstemninger, men kun svare på dem, de har niveau til.
+ */
+function can_cover_poll(array $poll, int $userId): bool
+{
+    static $cache = [], $gen = -1;
+    if ($gen !== cache_gen()) {
+        $cache = [];
+        $gen = cache_gen();
+    }
+    $k = $poll['id'] . ':' . $userId;
+    if (!isset($cache[$k])) {
+        $st = db()->prepare('SELECT 1 FROM polls p WHERE p.id = ? AND ' . POLL_COVERABLE_SQL);
+        $st->execute([$poll['id'], $userId]);
+        $cache[$k] = (bool)$st->fetchColumn();
+    }
+    return $cache[$k];
+}
+
+/** Navnene på de niveauer, brugeren mangler for at kunne svare på afstemningen */
+function missing_level_names(array $poll, int $userId): array
+{
+    $st = db()->prepare('SELECT DISTINCT l.name FROM options o JOIN category_levels cl ON cl.category_id = o.category_id
+                         JOIN instructor_levels l ON l.id = cl.level_id
+                         WHERE o.poll_id = ? AND cl.level_id NOT IN (' . USER_EFFECTIVE_LEVELS_SQL . ') ORDER BY l.name');
+    $st->execute([$poll['id'], $userId]);
+    return $st->fetchAll(PDO::FETCH_COLUMN);
+}
+
 /** Navnene på de niveauer brugeren har fået tildelt */
 function user_level_names(int $userId): array
 {

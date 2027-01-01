@@ -178,6 +178,15 @@ function tenant_migrate(PDO $pdo): void
         SQL);
         set_schema_version($pdo, 5);
     }
+    if ($v < 6) {
+        // Enkeltkurser kan have flere valgte datoer (polls.final_option_id er den første)
+        $cols = $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                             AND TABLE_NAME = " . $pdo->quote($pdo->tablePrefix . 'options'))->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('is_final', $cols, true)) {
+            $pdo->exec('ALTER TABLE options ADD COLUMN is_final TINYINT NOT NULL DEFAULT 0');
+        }
+        set_schema_version($pdo, 6);
+    }
 }
 
 /**

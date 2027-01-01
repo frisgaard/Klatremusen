@@ -16,7 +16,7 @@ declare(strict_types=1);
  */
 
 /** Handlinger der kun læser (tilladt med læseadgang) */
-const SUPPORT_READ_ACTIONS = ['get_poll', 'levels_list', 'categories_list', 'schedules_list', 'check_conflicts', 'users_list'];
+const SUPPORT_READ_ACTIONS = ['get_poll', 'levels_list', 'categories_list', 'schedules_list', 'single_list', 'check_conflicts', 'users_list'];
 
 /** Personlige handlinger, som support aldrig kan udføre (support er ikke et medlem af klubben) */
 const SUPPORT_NEVER_ACTIONS = ['save_vote', 'assign_cancel', 'cancel_takeover', 'add_comment', 'account_get', 'account_update',

@@ -44,6 +44,7 @@ const ACTIONS = [
     'categories_list' => 'staff', 'category_save' => 'admin', 'category_delete' => 'admin',
     'schedules_list' => 'staff', 'schedule_create' => 'staff', 'schedule_delete' => 'staff', 'check_conflicts' => 'staff',
     'poll_publish' => 'staff', 'schedule_publish' => 'staff', 'schedule_deadlines_set' => 'staff', 'schedule_allocate' => 'staff',
+    'single_list' => 'staff', 'single_allocate' => 'staff',
     'schedule_priorities_get' => 'ok', 'schedule_priorities_save' => 'ok',
     'user_levels_set' => 'admin', 'user_trainee_set' => 'admin', 'assign_set' => 'ok', 'assign_cancel' => 'ok', 'cancel_decide' => 'staff', 'event_staff_set' => 'staff', 'cancel_takeover' => 'ok', 'save_vote' => 'ok', 'delete_participant' => 'ok', 'add_comment' => 'ok',
     'delete_comment' => 'ok', 'close_poll' => 'ok', 'reopen_poll' => 'ok', 'delete_poll' => 'ok',
@@ -493,6 +494,7 @@ function action_get_poll(array $in, array $user): array
             'date'  => $o['date'],
             'start' => $o['start_time'],
             'end'   => $o['end_time'],
+            'final' => option_is_final($poll, $o),
             'category'       => $o['category_id'] !== null ? (int)$o['category_id'] : null,
             'category_label' => category_label($o['category_id']),
             'category_color' => category_color($o['category_id']),
@@ -593,6 +595,8 @@ function action_get_poll(array $in, array $user): array
             'can_vote'         => !$poll['closed'] && !$passed,
         ],
         'me'             => ['id' => (int)$user['id'], 'name' => $user['name'], 'trainee' => isset($trainees[(int)$user['id']])],
+        'can_answer'     => $covers = can_cover_poll($poll, (int)$user['id']),
+        'missing_levels' => $covers ? [] : missing_level_names($poll, (int)$user['id']),
         'categories'     => categories_public(),
         'can_manage'     => $manage,
         'can_approve'    => is_staff($user),
@@ -788,7 +792,7 @@ function find_conflicts(array $items, ?string $excludePoll): array
     }
     $ph = implode(',', array_fill(0, count($dates), '?'));
     $st = db()->prepare("SELECT o.id, o.date, o.start_time, o.end_time, p.id AS poll_id, p.title, p.kind, p.closed,
-                                p.final_option_id, s.name AS schedule
+                                p.final_option_id, o.is_final, s.name AS schedule
                          FROM options o JOIN polls p ON p.id = o.poll_id LEFT JOIN schedules s ON s.id = p.schedule_id
                          WHERE o.date IN ($ph) AND p.id != ? ORDER BY o.date, o.start_time");
     $st->execute(array_merge($dates, [$excludePoll ?? '']));
@@ -796,13 +800,14 @@ function find_conflicts(array $items, ?string $excludePoll): array
     $out = [];
     foreach (array_values($items) as $i => $it) {
         foreach ($rows as $r) {
-            if ($r['date'] !== $it['date'] || ($r['closed'] && (int)$r['final_option_id'] !== (int)$r['id'])) {
+            if ($r['date'] !== $it['date'] || ($r['closed'] && !option_is_final($r, $r))) {
                 continue;
             }
             if (times_overlap($it['start'] ?? null, $it['end'] ?? null, $r['start_time'], $r['end_time'])) {
                 $out[] = [
                     'index' => $i, 'poll_id' => $r['poll_id'], 'title' => $r['title'], 'date' => $r['date'],
                     'start' => $r['start_time'], 'end' => $r['end_time'], 'kind' => $r['kind'], 'schedule' => $r['schedule'],
+                    'closed' => (bool)$r['closed'],
                 ];
             }
         }
@@ -976,6 +981,63 @@ function action_schedule_allocate(array $in, array $user): array
         throw new ApiError('Vagterne kan først fordeles, når svarfristen er overskredet (' . str_replace('T', ' kl. ', (string)$s['deadline']) . ').', 409);
     }
     return schedule_allocation_apply($s, $user, $extra);
+}
+
+/** Kommende enkeltkurser (forslag til datoer) til fanen på vagtplansiden */
+function action_single_list(array $in, array $user): array
+{
+    $polls = db()->query("SELECT p.*, u.name AS owner_name, (SELECT COUNT(*) FROM participants x WHERE x.poll_id = p.id) AS answers
+                          FROM polls p LEFT JOIN users u ON u.id = p.owner_id WHERE p.kind = 'suggest'")->fetchAll();
+    $assigned = db()->prepare('SELECT u.name, MIN(a.option_id) FROM assignments a JOIN users u ON u.id = a.user_id JOIN options o ON o.id = a.option_id
+                               WHERE o.poll_id = ? GROUP BY u.id, u.name ORDER BY u.name');
+    $today = date('Y-m-d');
+    $out = [];
+    foreach ($polls as $p) {
+        $opts = fetch_options($p);
+        $final = array_values(array_filter($opts, fn($o) => option_is_final($p, $o)));
+        $shown = $final ?: $opts;
+        if (!$shown || end($shown)['date'] < $today) {
+            continue;
+        }
+        $assigned->execute([$p['id']]);
+        $cat = categories_all()[(int)$p['category_id']] ?? null;
+        $out[] = [
+            'id' => $p['id'], 'title' => $p['title'], 'owner' => $p['owner_name'],
+            'category' => category_label($p['category_id']), 'color' => category_color($p['category_id']),
+            'sessions' => $final ? count($final) : max(1, (int)($cat['sessions'] ?? 1)),
+            'dates' => array_map(fn($o) => ['date' => $o['date'], 'start' => $o['start_time'], 'end' => $o['end_time']], $shown),
+            'decided' => (bool)$final, 'closed' => (bool)$p['closed'], 'published' => $p['published_at'] !== null,
+            'deadline' => $p['deadline'], 'deadline_passed' => deadline_passed($p), 'answers' => (int)$p['answers'],
+            'assigned' => $assigned->fetchAll(PDO::FETCH_COLUMN), 'can_manage' => can_manage_poll($p, $user),
+        ];
+    }
+    usort($out, fn($a, $b) => strcmp($a['dates'][0]['date'], $b['dates'][0]['date']) ?: compare_titles($a['title'], $b['title']));
+    return ['courses' => $out];
+}
+
+/** De bedste datoer og vagter på et enkeltkursus. apply = vælg option_ids og gem (kun efter svarfristen). */
+function action_single_allocate(array $in, array $user): array
+{
+    $poll = load_poll_for($in, $user);
+    require_manage($poll, $user);
+    if ($poll['kind'] !== 'suggest') {
+        throw new ApiError('Kun enkeltkurser med forslag til datoer kan fordeles her.', 422);
+    }
+    if ($poll['closed']) {
+        throw new ApiError('Afstemningen er allerede lukket.', 409);
+    }
+    if ($poll['published_at'] === null) {
+        throw new ApiError('Meld først afstemningen færdig, så instruktørerne kan svare.', 409);
+    }
+    $extra = !array_key_exists('allow_extra', $in) || in_bool($in, 'allow_extra') === 1;
+    if (in_bool($in, 'apply') !== 1) {
+        return single_suggestions($poll, $extra) + ['deadline_passed' => deadline_passed($poll), 'deadline' => $poll['deadline']];
+    }
+    if (!deadline_passed($poll)) {
+        throw new ApiError('Datoen kan først vælges, når svarfristen er overskredet.', 409);
+    }
+    $ids = array_values(array_unique(array_map('intval', is_array($in['option_ids'] ?? null) ? $in['option_ids'] : [])));
+    return single_apply($poll, $ids, $user, $extra);
 }
 
 /** Meld én afstemning færdig: den bliver synlig, og brugere med de krævede niveauer får mail */
@@ -1309,6 +1371,9 @@ function action_save_vote(array $in, array $user): array
     if (deadline_passed($poll)) {
         throw new ApiError('Svarfristen er overskredet.', 409);
     }
+    if (!can_cover_poll($poll, (int)$user['id'])) {
+        throw new ApiError('Du kan ikke svare, fordi du mangler niveauet ' . implode(', ', missing_level_names($poll, (int)$user['id'])) . '.', 403);
+    }
     $existing = own_participant($poll, $user);
     $pid = $existing ? (int)$existing['id'] : 0;
 
@@ -1474,7 +1539,14 @@ function action_assign_set(array $in, array $user): array
         throw new ApiError('Muligheden findes ikke.', 404);
     }
     // Samme instruktør på alle gange: tildelingen gælder hele kurset
-    $targets = same_instructor_poll($poll) ? $all : [$opt];
+    $targets = [$opt];
+    if (same_instructor_poll($poll)) {
+        // Enkeltkursus: kun de valgte datoer er kursets gange
+        $targets = $poll['kind'] === 'suggest' ? array_values(array_filter($all, fn($o) => option_is_final($poll, $o))) : $all;
+        if (!in_array($oid, array_map('intval', array_column($targets, 'id')), true)) {
+            throw new ApiError('Datoen er ikke valgt som en af kursets gange.', 422);
+        }
+    }
     $st = db()->prepare('SELECT user_id FROM participants WHERE poll_id = ? AND user_id IS NOT NULL');
     $st->execute([$poll['id']]);
     $allowed = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
@@ -1778,8 +1850,7 @@ function action_close_poll(array $in, array $user): array
         }
         $final = (int)$final;
     }
-    db()->prepare('UPDATE polls SET closed = 1, final_option_id = ?, updated_at = ? WHERE id = ?')
-        ->execute([$final, now(), $poll['id']]);
+    set_final_options($poll, $final !== null ? [$final] : []);
     return [];
 }
 
@@ -1789,6 +1860,10 @@ function action_reopen_poll(array $in, array $user): array
     require_manage($poll, $user);
     db()->prepare('UPDATE polls SET closed = 0, final_option_id = NULL, updated_at = ? WHERE id = ?')
         ->execute([now(), $poll['id']]);
+    db()->prepare('UPDATE options SET is_final = 0 WHERE poll_id = ?')->execute([$poll['id']]);
+    if ($poll['kind'] === 'suggest') {
+        db()->prepare('UPDATE polls SET sessions = 1, same_instructor = 0 WHERE id = ?')->execute([$poll['id']]);
+    }
     return [];
 }
 
